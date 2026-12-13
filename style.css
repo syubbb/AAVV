@@ -20,7 +20,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 /* Section switch (中文區 / 英文區) in the top bar; default is 中文區 */
 .section-seg { flex: 0 0 auto; }
 .section-seg .seg-btn { padding: 8px 14px; font-size: 14px; }
-.sub-badge { position: absolute; right: 8px; top: 8px; background: rgba(0,0,0,.75); color: var(--gold); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
 /* English-section subtitle note in the player details: the subtitles
    are burned into the frames, no subtitle file exists, so no Chinese
    translation is possible. */
@@ -170,6 +169,15 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .no-stream[hidden] { display: none; }
 .retry-btn { pointer-events: auto; background: var(--accent); color: #fff; border: 0; border-radius: 999px; padding: 9px 18px; font-size: 14px; cursor: pointer; }
 
+/* Chinese subtitle overlay (OCR translation, English section only):
+   sits at the bottom of the video frame, over the burned-in English
+   subtitle band, so the Chinese text covers it. pointer-events none:
+   taps pass through to the video / tap zones. Never hidden with the
+   controls — subtitles stay visible while watching. */
+.sub-overlay { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); max-width: 94%; text-align: center; pointer-events: none; z-index: 4; }
+.sub-overlay[hidden] { display: none; }
+.sub-overlay span { display: inline-block; background: rgba(0,0,0,.78); color: #fff; padding: 4px 12px; border-radius: 6px; font-size: var(--sub-size, 20px); line-height: 1.45; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+
 /* Time bar: below the video frame, never over the buttons, never hidden */
 .timebar { border-top: 1px solid rgba(255,255,255,.1); background: #000; padding: 4px 12px 10px; }
 .seek-track { position: relative; height: 24px; cursor: pointer; touch-action: none; }
@@ -189,6 +197,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .quick-label { font-size: 12px; color: rgba(255,255,255,.5); }
 .quick-jumps { display: flex; gap: 6px; flex-wrap: wrap; }
 .quick-jumps button { background: rgba(255,255,255,.1); color: #fff; border: 0; border-radius: 999px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.sub-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.sub-row[hidden] { display: none; }
+.sub-btn { background: rgba(255,255,255,.1); color: #fff; border: 0; border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
+.sub-info { font-size: 12px; color: rgba(255,255,255,.5); }
 
 /* Player meta */
 .meta { margin-top: 16px; }.meta h2 { font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0 0 10px; color: #fff; }

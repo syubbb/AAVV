@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261213n">
+<link rel="stylesheet" href="style.css?v=20261213o">
 </head>
 <body>
 <header class="topbar">
@@ -114,6 +114,7 @@
         </div>
       </div>
       <div id="noStream" class="no-stream" hidden><span id="noStreamText">正在取得播放來源…</span><button id="retryStreamBtn" class="retry-btn" type="button" hidden>重新取得播放來源</button></div>
+      <div id="subOverlay" class="sub-overlay" hidden><span id="subText"></span></div>
     </div>
     <!-- Time bar: always BELOW the video frame, never over the buttons -->
     <div class="timebar">
@@ -142,10 +143,18 @@
           <button type="button" data-jump="600">+10分</button>
         </div>
       </div>
+      <div id="subRow" class="sub-row" hidden>
+        <span class="quick-label">中文字幕</span>
+        <button id="subToggleBtn" class="sub-btn" type="button">開</button>
+        <span class="quick-label">字體</span>
+        <button id="subSmallerBtn" class="sub-btn" type="button" aria-label="字幕縮小">A−</button>
+        <button id="subBiggerBtn" class="sub-btn" type="button" aria-label="字幕放大">A＋</button>
+        <span id="subInfo" class="sub-info"></span>
+      </div>
     </div>
     <div class="meta">
       <h2 id="pTitleZh"></h2>
-      <p id="pSubNote" class="sub-note" hidden>本區影片字幕為燒入式英文字幕，無獨立字幕檔，無法翻成中文字幕。</p>
+      <p id="pSubNote" class="sub-note" hidden>本區英文字幕燒在畫面裡，以 OCR 翻譯成中文字幕疊加顯示；尚未製作中文字幕的影片仍只有英文字幕。</p>
       <dl id="pMeta"></dl>
       <div id="pGenres" class="chips"></div>
       <div class="meta-actions">
@@ -165,7 +174,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213n"></script>
+<script src="app.js?v=20261213o"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

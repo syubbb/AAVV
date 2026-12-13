@@ -6,8 +6,10 @@
 // player, long-press preview and watched/progress records are all
 // per-section (watched/progress live in separate localStorage keys).
 // English subtitles are burned into the video frames — there is no
-// subtitle file to translate, so the player says so plainly instead
-// of pretending a Chinese translation exists. Playback: HLS via hls.js.
+// subtitle file, so Chinese subtitles come from OCR: scripts/ocr-subs.py
+// reads the burned-in English text off the frames, translates it, and
+// the player overlays the Chinese text (data/en-subs/<code>.json).
+// Videos without a subs file yet show the honest note instead.
 'use strict';
 
 const LS_WATCHED = 'aavv-watched-v1';
@@ -159,7 +161,6 @@ function cardHTML(v) {
   return `<button class="card" data-code="${esc(v.code)}" type="button">
     <div class="thumb${watched ? ' watched' : ''}">${cover}
       ${watched ? '<span class="watched-badge">已看</span>' : ''}
-      ${section === 'en' ? '<span class="sub-badge">英文字幕</span>' : ''}
       ${v.duration_sec ? `<span class="dur">${fmtDur(v.duration_sec)}</span>` : ''}
       ${progBar}
     </div>
@@ -378,12 +379,12 @@ function openVideo(code, opts = {}) {
   $('pCode').textContent = displayCode(v);
   $('pDur').textContent = v.duration_sec ? fmtDur(v.duration_sec) : '';
   $('pTitleZh').textContent = titleOf(v);
-  // English section: say plainly that the subtitles are burned into
-  // the frames — there is no subtitle file, so no Chinese translation
-  // exists and no fake "translated subtitle" is ever shown. Zooming is
-  // the existing fullscreen + player zoom; there is no fake subtitle
-  // font-size button (there is no subtitle text to enlarge).
+  // English section: subtitles are burned into the frames; the Chinese
+  // translation is the OCR overlay (loaded by loadSubs below) when a
+  // subs file exists for this video, otherwise the note underneath
+  // says so plainly. No fake "translated subtitle" is ever shown.
   $('pSubNote').hidden = section !== 'en';
+  loadSubs(v);
   const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
     ['發行日期', v.release_date || '—'],
@@ -434,6 +435,64 @@ function openVideo(code, opts = {}) {
 function updateWatchedBtn() {
   $('watchedBtn').textContent = current && watchedSet.has(current.code) ? '標記為未看' : '標記為已看';
 }
+
+// ---------- Chinese subtitle overlay (OCR translation, EN only) ----------
+// Subs files are per-video JSON produced by scripts/ocr-subs.py:
+// data/en-subs/<slug>.json { cues: [{start, end, en, zh}] }.
+// The overlay sits at the bottom of the video frame, over the burned-in
+// English subtitle band, so the Chinese text covers it. Size persists
+// (localStorage) and applies in fullscreen too (fullscreen shows the
+// videoWrap, the size is read from the saved value, not the buttons).
+// No subs file for a video = the honest note under the player stays.
+const LS_SUB_SIZE = 'aavv-sub-size-v1';
+const LS_SUB_ON = 'aavv-sub-on-v1';
+let subCues = null;
+let subOn = true;
+let subSize = 20;
+try {
+  subOn = localStorage.getItem(LS_SUB_ON) !== '0';
+  subSize = Math.min(36, Math.max(14, parseInt(localStorage.getItem(LS_SUB_SIZE) || '20', 10) || 20));
+} catch (e) { /* private mode: defaults */ }
+const subOverlay = $('subOverlay'), subText = $('subText'), subRow = $('subRow'),
+  subToggleBtn = $('subToggleBtn'), subInfo = $('subInfo');
+function applySubPrefs() {
+  subToggleBtn.textContent = subOn ? '開' : '關';
+  subOverlay.style.setProperty('--sub-size', subSize + 'px');
+  try { localStorage.setItem(LS_SUB_ON, subOn ? '1' : '0'); localStorage.setItem(LS_SUB_SIZE, String(subSize)); } catch (e) { /* ignore */ }
+}
+async function loadSubs(v) {
+  subCues = null;
+  subOverlay.hidden = true;
+  subRow.hidden = true;
+  if (section !== 'en') return;
+  const slug = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
+  try {
+    const r = await fetch(`data/en-subs/${slug}.json`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const doc = await r.json();
+    if (!Array.isArray(doc.cues) || !doc.cues.length) return;
+    if (!current || current.code !== v.code) return; // user already moved on
+    subCues = doc.cues;
+    subRow.hidden = false;
+    const cov = doc.coverage ? `（${fmtHMS(doc.coverage.start)}–${fmtHMS(doc.coverage.end)}）` : '';
+    const untranslated = doc.cues.filter((c) => !c.zh).length;
+    subInfo.textContent = `OCR 翻譯 · ${doc.cues.length} 句${cov}${untranslated ? ` · ${untranslated} 句未翻` : ''}`;
+    $('pSubNote').hidden = true; // this video has Chinese subs now
+    applySubPrefs();
+    renderSubs();
+  } catch (e) { /* no subs file yet: the note under the player says so */ }
+}
+function renderSubs() {
+  if (!subCues || !subOn || !current) { subOverlay.hidden = true; return; }
+  const t = video.currentTime;
+  if (t == null || isNaN(t)) { subOverlay.hidden = true; return; }
+  const cue = subCues.find((c) => t >= c.start && t < c.end);
+  if (cue && cue.zh) { subText.textContent = cue.zh; subOverlay.hidden = false; }
+  else subOverlay.hidden = true;
+}
+subToggleBtn.addEventListener('click', () => { subOn = !subOn; applySubPrefs(); renderSubs(); });
+$('subSmallerBtn').addEventListener('click', () => { subSize = Math.max(14, subSize - 2); applySubPrefs(); });
+$('subBiggerBtn').addEventListener('click', () => { subSize = Math.min(36, subSize + 2); applySubPrefs(); });
 
 // hls.js is loaded lazily, only when a video is opened — the CDN script
 // used to sit in <head> and block the whole page (including the video
@@ -771,6 +830,7 @@ video.addEventListener('timeupdate', () => {
   if (!video.duration || scrubbing) return;
   setSeekUI(video.currentTime / video.duration);
   timeLabel.textContent = `${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
+  renderSubs();
   const now = Date.now();
   if (current && now - lastSavedAt > 15000) {
     lastSavedAt = now;
