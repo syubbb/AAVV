@@ -1138,9 +1138,6 @@ $('clearFiltersBtn').addEventListener('click', () => {
   syncPanel(); applyFilters();
 });
 moreBtn.addEventListener('click', () => renderGrid(false));
-$('refreshBtn').addEventListener('click', () => {
-  alert('片單由 GitHub Actions 每天凌晨 3 點自動更新；也可以在 repo 的 Actions 頁按 Run workflow 手動更新。');
-});
 
 // ---------- Catalog loading: progressive, fault-tolerant ----------
 // Old behaviour: fetch ALL 37 parts with one Promise.all and render only

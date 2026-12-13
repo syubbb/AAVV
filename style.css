@@ -27,14 +27,19 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .sub-note { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--gold); background: rgba(245,197,24,.08); border: 1px solid rgba(245,197,24,.35); border-radius: var(--radius); padding: 8px 10px; }
 .sub-note[hidden] { display: none; }
 
-/* Header: sticky, search + filter + update, no big title */
+/* Header: sticky, two rows — row 1: 中文區/英文區 + 分類篩選;
+   row 2: full-width search. Nothing is squeezed into one row, so on a
+   phone the search box and the filter button are never cut off. */
 .topbar { position: sticky; top: 0; z-index: 30; background: rgba(11,11,15,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
-.topbar-inner { max-width: 1152px; margin: 0 auto; padding: 8px 12px; display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; }
+.topbar-inner { max-width: 1152px; margin: 0 auto; padding: 8px 12px; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; column-gap: 8px; }
 .topbar-inner .btn { flex: 0 0 auto; }
+#filterBtn { margin-left: auto; }
 #searchInput { flex: 1 1 0; width: 0; min-width: 0; padding: 9px 34px 9px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 15px; }
 #searchInput::placeholder { color: var(--dim); }
-/* Search wrapper: the × clear button lives inside the input, right side */
-.search-wrap { flex: 1 1 0; width: 0; min-width: 0; position: relative; display: flex; align-items: center; }
+/* Search wrapper: full-width second row of the top bar, so the input
+   is never squeezed by the section switch or the filter button.
+   The × clear button lives inside the input, right side */
+.search-wrap { flex: 1 1 100%; order: 3; min-width: 0; position: relative; display: flex; align-items: center; }
 .search-wrap #searchInput { flex: 1 1 0; }
 /* Hide the browser's own search-field clear button so only ours shows */
 #searchInput::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
