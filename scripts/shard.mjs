@@ -11,9 +11,14 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = process.argv[2] || join(ROOT, 'data', 'videos.json');
 const PARTS_DIR = join(ROOT, 'data', 'parts');
-const PER_PART = 150;
+const PER_PART = 100; // keep each part well under the 128KB argv cap for GitHub API pushes
 
-const videos = JSON.parse(readFileSync(SRC, 'utf8'));
+const allVideos = JSON.parse(readFileSync(SRC, 'utf8'));
+// 2026-12-13: catalogs are Jable-only (all MissAV removed). Drop any
+// non-Jable record while sharding, so a stale videos.json can never
+// reintroduce MissAV into the parts the site reads.
+const videos = allVideos.filter((v) => v.source === 'jable');
+if (videos.length !== allVideos.length) console.log(`shard: dropped ${allVideos.length - videos.length} non-Jable records`);
 rmSync(PARTS_DIR, { recursive: true, force: true });
 mkdirSync(PARTS_DIR, { recursive: true });
 const parts = [];

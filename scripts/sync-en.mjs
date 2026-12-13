@@ -1,3 +1,12 @@
+// *** DISABLED 2026-12-13 (Jing: remove ALL ThisAV/MissAV videos). ***
+// This script used to fetch the MissAV English/no-subtitle section
+// into data/en-videos.json. It now exits immediately WITHOUT touching
+// any file, so the daily GitHub workflow (.github/workflows/
+// daily-sync.yml) and the local sync-en-loop.sh can no longer add
+// MissAV videos back. The EN zone is now 無碼區 (Jable uncensored
+// only) and is maintained by scripts/sync-jable-uncensored.mjs.
+// File kept for traceability — do NOT delete it, and do NOT re-enable
+// it without Jing's say-so.
 // AAVV standalone catalog sync — ENGLISH-subtitle section.
 // Mirrors scripts/sync.mjs (Chinese-subtitle section) but for the
 // MissAV English-subtitle section (https://missav.living/
@@ -101,6 +110,11 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// DISABLED 2026-12-13 — see the header comment. Exits before doing
+// anything, so the daily workflow / local loop can never re-add MissAV.
+console.log('sync-en.mjs is disabled (2026-12-13: MissAV removed, EN zone is now Jable 無碼區) — exiting without changes.');
+process.exit(0);
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = join(ROOT, 'data', 'en-videos.json');

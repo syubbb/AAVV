@@ -125,13 +125,19 @@ function normCode(code) {
 }
 
 function loadCatalog() {
-  if (existsSync(DATA)) return loadJson(DATA, []);
+  if (existsSync(DATA)) {
+    // 2026-12-13: ZH catalog is Jable-only (all MissAV removed). Drop
+    // any non-Jable record on load, so a stale videos.json checked
+    // into the repo can never reintroduce MissAV into the parts.
+    const all = loadJson(DATA, []);
+    return all.filter((v) => v.source === 'jable');
+  }
   const out = [];
   try {
     const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
     for (const f of files) out.push(...loadJson(join(ROOT, 'data', 'parts', f), []));
   } catch {}
-  return out;
+  return out.filter((v) => v.source === 'jable');
 }
 
 function hmsToSec(s) {

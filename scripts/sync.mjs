@@ -1,3 +1,11 @@
+// *** DISABLED 2026-12-13 (Jing: remove ALL ThisAV/MissAV videos). ***
+// This script used to fetch the MissAV Chinese-subtitle section into
+// data/videos.json. It now exits immediately WITHOUT touching any file,
+// so the daily GitHub workflow (.github/workflows/daily-sync.yml) can
+// no longer add MissAV videos back. The ZH catalog is Jable-only and
+// is maintained by scripts/sync-jable.mjs (+ the uncensored zone by
+// scripts/sync-jable-uncensored.mjs). File kept for traceability —
+// do NOT delete it, and do NOT re-enable it without Jing's say-so.
 // AAVV standalone catalog sync.
 // Fetches the MissAV Chinese-subtitle section (https://missav.living/
 // chinese-subtitle, the index of the dm339 Chinese-subtitle collection)
@@ -40,6 +48,11 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// DISABLED 2026-12-13 — see the header comment. Exits before doing
+// anything, so the daily workflow can never re-add MissAV videos.
+console.log('sync.mjs is disabled (2026-12-13: MissAV removed, catalog is Jable-only) — exiting without changes.');
+process.exit(0);
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = join(ROOT, 'data', 'videos.json');

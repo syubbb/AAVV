@@ -1,18 +1,19 @@
-// AAVV standalone — Chinese + English subtitle video library.
+// AAVV standalone — Chinese + 無碼 video library.
 // 1:1 replica of the Muse Space 成人中文影片 design.
 // Data: zh: data/manifest.json + data/parts/*.json;
-//       en: data/en-manifest.json + data/en-parts/*.json (newest first).
+//       en (無碼區): data/en-manifest.json + data/en-parts/*.json (newest first).
 // The two sections never mix: list, search, filters, sort, paging,
 // player, tap-to-preview in place and watched/progress records are all
 // per-section (watched/progress live in separate localStorage keys).
-// English subtitles are burned into the video frames — there is no
-// subtitle file, so Chinese subtitles come from Whisper first:
-// ~/whisper-work/whisper-batch.sh listens to the Japanese audio
-// (faster-whisper small) and translates ja->zh-Hant, saved as
-// data/en-subs/<code>-whisper.json (full film). The player overlays
-// those cues, and fills gaps from the OCR file data/en-subs/<code>.json
-// (scripts/ocr-subs.py reads burned-in English off the frames).
-// Videos without a subs file yet show the honest note instead.
+// 2026-12-13: BOTH sections are Jable-only (all MissAV/ThisAV videos
+// removed). 無碼區 = Jable 無碼解放 videos; 237 of them also have
+// 中文字幕 burned in and appear in the 中文區 too. Videos without
+// Chinese subs have Japanese audio only — Whisper subtitles for those
+// come from ~/whisper-work/whisper-batch.sh, saved as
+// data/en-subs/<code>-whisper.json (full film); the player overlays
+// those cues. Videos without a subs file yet show the honest note
+// instead. The old OCR route (burned-in English subs) no longer
+// applies — Jable videos have no burned-in English subtitles.
 'use strict';
 
 const LS_WATCHED = 'aavv-watched-v1';
@@ -22,14 +23,14 @@ const LS_PROGRESS_EN = 'aavv-progress-en-v1';
 const LS_SECTION = 'aavv-section-v1';
 const PAGE_SIZE = 24;
 
-// Section: 'zh' (default) or 'en'. Persisted; the site always opens
-// on the Chinese section unless the user last chose English.
+// Section: 'zh' (default) or 'en' (無碼區). Persisted; the site always opens
+// on the Chinese section unless the user last chose 無碼區.
 let section = 'zh';
 try {
   const saved = localStorage.getItem(LS_SECTION);
   if (saved === 'en' || saved === 'zh') section = saved;
 } catch (e) { /* private mode: stay on zh */ }
-function siteTitle() { return section === 'en' ? '成人無字幕影片' : '成人中文影片'; }
+function siteTitle() { return section === 'en' ? '成人無碼影片' : '成人中文影片'; }
 
 const catalogs = { zh: [], en: [] };
 const manifestUpdatedBy = { zh: null, en: null };
@@ -46,9 +47,8 @@ let manifestUpdated = null;
 
 const $ = (id) => document.getElementById(id);
 const grid = $('grid'), searchInput = $('searchInput'), clearSearchBtn = $('clearSearchBtn'), filterBtn = $('filterBtn'),
-  filterPanel = $('filterPanel'), filterFooter = $('filterFooter'), genreChips = $('genreChips'),
-  makerChips = $('makerChips'), directorChips = $('directorChips'),
-  labelChips = $('labelChips'), actressChips = $('actressChips'),
+  filterPanel = $('filterPanel'), filterFooter = $('filterFooter'),
+  actressChips = $('actressChips'),
   jableGroupsEl = $('jableGroups'),
   sortSelect = $('sortSelect'), activeFilters = $('activeFilters'),
   countLine = $('countLine'), syncLine = $('syncLine'),
@@ -76,15 +76,16 @@ let progressMap = progressStore[section];
 const saveWatched = () => localStorage.setItem(section === 'en' ? LS_WATCHED_EN : LS_WATCHED, JSON.stringify([...watchedSet]));
 const saveProgress = () => localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap));
 
-const filters = { q: '', genres: new Set(), jtags: new Set(), maker: '', actress: '', director: '', label: '', watched: 'all', dur: 'all', sort: 'new' };
+const filters = { q: '', jtags: new Set(), actress: '', watched: 'all', dur: 'all', sort: 'new' };
+// 2026-12-13: filter groups 熱門類型 / 發行商 / 導演 / 標籤 removed
+// (Jing) — the panel keeps 熱門女優 + the 9 Jable 分類 groups only.
+// Jable records carry no maker/director/label data at all.
 
 // ---------- Jable 分類 (data/jable-taxonomy.json) ----------
 // Jable's sidebar taxonomy: 影片主題 (12 categories) + 8 tag groups
 // (衣著/身材/交合/玩法/劇情/角色/地點/雜項), 123 tags total. Every
-// video carries its Jable tags in jtags (tags) + jcats (categories) —
-// Jable videos from their own detail page, MissAV videos derived from
-// their genres (exact match + a small synonym map, see
-// scripts/apply-jable-cats.mjs). jableTagsOf() is the filterable set.
+// video carries its Jable tags in jtags (tags) + jcats (categories)
+// from its own detail page. jableTagsOf() is the filterable set.
 function jableTagsOf(v) {
   return [...new Set([...(v.jcats || []), ...(v.jtags || [])])];
 }
@@ -136,8 +137,7 @@ function norm(s) {
 }
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
 function activeFilterCount() {
-  return filters.genres.size + filters.jtags.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
-    + (filters.director ? 1 : 0) + (filters.label ? 1 : 0)
+  return filters.jtags.size + (filters.actress ? 1 : 0)
     + (filters.watched !== 'all' ? 1 : 0) + (filters.dur !== 'all' ? 1 : 0)
     + (filters.q.trim() ? 1 : 0);
 }
@@ -154,17 +154,11 @@ function applyFilters() {
         || fields.join(' ').toLowerCase().includes(q);
       if (!hit) return false;
     }
-    // Genre/tag chips are OR (union): a video shows if it matches ANY selected tag,
-    // not only if it matches ALL of them.
-    if (filters.genres.size && ![...(filters.genres)].some((g) => (v.genres || []).includes(g))) return false;
     // Jable 分類 chips are OR too, against the video's Jable tags
     // (jtags + jcats). A video with no Jable tags never matches a
     // selected Jable tag.
     if (filters.jtags.size && ![...(filters.jtags)].some((t) => jableTagsOf(v).includes(t))) return false;
-    if (filters.maker && v.maker !== filters.maker) return false;
     if (filters.actress && !(v.actresses || []).includes(filters.actress)) return false;
-    if (filters.director && v.director !== filters.director) return false;
-    if (filters.label && v.label !== filters.label) return false;
     if (filters.watched === 'watched' && !watchedSet.has(v.code)) return false;
     if (filters.watched === 'unwatched' && watchedSet.has(v.code)) return false;
     if (filters.dur !== 'all') {
@@ -333,10 +327,6 @@ jumpPageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJump
 function renderActiveFilters() {
   const items = [];
   if (filters.actress) items.push(['女優：' + filters.actress, () => { filters.actress = ''; }]);
-  if (filters.maker) items.push(['發行商：' + filters.maker, () => { filters.maker = ''; }]);
-  if (filters.director) items.push(['導演：' + filters.director, () => { filters.director = ''; }]);
-  if (filters.label) items.push(['標籤：' + filters.label, () => { filters.label = ''; }]);
-  [...filters.genres].forEach((g) => items.push([g, () => { filters.genres.delete(g); }]));
   [...filters.jtags].forEach((t) => items.push([t, () => { filters.jtags.delete(t); }]));
   if (!items.length) { activeFilters.innerHTML = ''; return; }
   activeFilters.innerHTML = '<span class="af-label">篩選中：</span>' + items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
@@ -350,19 +340,15 @@ function syncPanel() {
   document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.watched));
   document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.dur));
   sortSelect.value = filters.sort;
-  genreChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.genres.has(c.dataset.v)));
   if (jableGroupsEl) jableGroupsEl.querySelectorAll('.chip:not(.more-chip)').forEach((c) => c.classList.toggle('on', filters.jtags.has(c.dataset.v)));
-  makerChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.maker === c.dataset.v));
-  directorChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.director === c.dataset.v));
-  labelChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.label === c.dataset.v));
   actressChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.actress === c.dataset.v));
 }
 
-// ---------- Full facets: every genre / maker / director / label /
-// actress in the catalog is selectable. Each group shows its most common
-// values first, with a "顯示全部（共 N 個）" button that expands to the
-// complete list — nothing is cut off at top-40 / top-20 any more.
-// (Genres: 225, makers: 105, directors: 202, labels: 137, actresses: 799.)
+// ---------- Full facets: every actress in the catalog is selectable.
+// The group shows its most common values first, with a "顯示全部
+// （共 N 個）" button that expands to the complete list — nothing is
+// cut off at top-20 any more. (2026-12-13: 熱門類型 / 發行商 / 導演 /
+// 標籤 groups removed; only 熱門女優 + the 9 Jable 分類 groups remain.)
 const expandedGroups = new Set();
 function renderChipGroup(el, values, key, defaultN, isSelected, onChipClick) {
   const showAll = expandedGroups.has(key);
@@ -378,12 +364,8 @@ function renderChipGroup(el, values, key, defaultN, isSelected, onChipClick) {
   });
 }
 function buildFacets() {
-  const genres = new Map(), makers = new Map(), actresses = new Map(), directors = new Map(), labels = new Map();
+  const actresses = new Map();
   for (const v of videos) {
-    for (const g of v.genres || []) if (g !== '中文字幕' && g !== '英文字幕') genres.set(g, (genres.get(g) || 0) + 1);
-    if (v.maker) makers.set(v.maker, (makers.get(v.maker) || 0) + 1);
-    if (v.director) directors.set(v.director, (directors.get(v.director) || 0) + 1);
-    if (v.label) labels.set(v.label, (labels.get(v.label) || 0) + 1);
     for (const a of v.actresses || []) actresses.set(a, (actresses.get(a) || 0) + 1);
   }
   const all = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
@@ -391,13 +373,6 @@ function buildFacets() {
     filters[key] = filters[key] === val ? '' : val;
     syncPanel(); applyFilters();
   };
-  renderChipGroup(genreChips, all(genres), 'genres', 40, (g) => filters.genres.has(g), (g) => {
-    filters.genres.has(g) ? filters.genres.delete(g) : filters.genres.add(g);
-    syncPanel(); applyFilters();
-  });
-  renderChipGroup(makerChips, all(makers), 'maker', 20, (v) => filters.maker === v, single('maker'));
-  renderChipGroup(directorChips, all(directors), 'director', 20, (v) => filters.director === v, single('director'));
-  renderChipGroup(labelChips, all(labels), 'label', 20, (v) => filters.label === v, single('label'));
   renderChipGroup(actressChips, all(actresses), 'actress', 20, (v) => filters.actress === v, single('actress'));
   renderJableGroups();
 }
@@ -497,17 +472,17 @@ function openVideo(code, opts = {}) {
   $('pCode').textContent = displayCode(v);
   $('pDur').textContent = v.duration_sec ? fmtDur(v.duration_sec) : '';
   $('pTitleZh').textContent = titleOf(v);
-  // English section: subtitles are burned into the frames; the Chinese
-  // translation is the OCR overlay (loaded by loadSubs below) when a
-  // subs file exists for this video, otherwise the note underneath
-  // says so plainly. No fake "translated subtitle" is ever shown.
-  // No-subtitle videos (plain version, no burned-in subs at all) get
-  // their own honest note: Chinese subs come from Whisper listening
-  // to the Japanese audio, still in queue — never "only English subs".
-  const isPlain = v.version === 'none' || (v.source_url && !/-(chinese|english)-subtitle/i.test(v.source_url));
-  $('pSubNote').hidden = section !== 'en';
-  if (section === 'en' && isPlain) $('pSubNote').textContent = '此片沒有字幕（原音日語），中文字幕以 Whisper 聽打日語原音製作中，尚未完成前只有原音。';
-  else if (section === 'en') $('pSubNote').textContent = '無字幕區英文字幕燒在畫面裡，中文字幕以 Whisper 聽打日語原音翻譯疊加顯示（部分輔以 OCR 翻譯畫面英文字幕）；尚未製作中文字幕的影片仍只有英文字幕。';
+  // 無碼區: a video either has 中文字幕 burned into the picture
+  // (its own categories say so — then no note is needed) or it has
+  // no Chinese subtitles at all (Japanese audio only). For the latter
+  // the Chinese translation is the Whisper overlay (loaded by
+  // loadSubs below) when a subs file exists, otherwise the note
+  // underneath says so plainly. No fake "translated subtitle" is
+  // ever shown. (2026-12-13: the old MissAV English/OCR wording is
+  // gone — Jable videos have no burned-in English subtitles.)
+  const hasZhSub = (v.jcats || []).includes('中文字幕') || (v.genres || []).includes('中文字幕');
+  $('pSubNote').hidden = section !== 'en' || hasZhSub;
+  if (section === 'en' && !hasZhSub) $('pSubNote').textContent = '此片沒有中文字幕（原音日語）；中文字幕以 Whisper 聽打日語原音製作，尚未完成前只有原音。';
   loadSubs(v);
   const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
@@ -516,13 +491,11 @@ function openVideo(code, opts = {}) {
     ...(v.title_jp ? [['標題', esc(v.title_jp)]] : []),
     ['女優', (v.actresses || []).map((a) => link('actress', a)).join('、') || '—'],
     ['類型', (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').join('、') || '—'],
-    ['發行商', v.maker ? link('maker', v.maker) : '—'],
-    ['導演', v.director ? link('director', v.director) : '—'],
-    ['標籤', v.label ? link('label', v.label) : '—'],
   ];
   $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
-  $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
-  $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closeToList(); filters.genres = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
+  // 類型 chips are display-only now (2026-12-13: the 熱門類型 filter
+  // was removed) — the Jable 分類 chips below still tap-to-filter.
+  $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').map((g) => `<span class="chip">${esc(g)}</span>`).join('');
   // Jable 分類 chips (same tap-to-filter usage as the 類型 chips).
   const jt = jableTagsOf(v).filter((t) => t !== '中文字幕' && t !== '英文字幕');
   const pJ = $('pJable');
@@ -534,13 +507,10 @@ function openVideo(code, opts = {}) {
     closeToList();
     const f = b.dataset.f, val = b.dataset.v;
     if (f === 'actress') filters.actress = val;
-    if (f === 'maker') filters.maker = val;
-    if (f === 'director') filters.director = val;
-    if (f === 'label') filters.label = val;
     syncPanel(); applyFilters(); window.scrollTo({ top: 0 });
   }));
   const src = $('sourceLink');
-  if (v.source_url) { src.href = v.source_url; src.textContent = isJable(v) ? 'Jable 原始頁面' : 'MissAV 原始頁面'; src.style.display = ''; } else src.style.display = 'none';
+  if (v.source_url) { src.href = v.source_url; src.textContent = isJable(v) ? 'Jable 原始頁面' : '原始頁面'; src.style.display = ''; } else src.style.display = 'none';
   updateWatchedBtn();
   jumpInput.value = '';
   jumpError.hidden = true;
@@ -1590,7 +1560,7 @@ document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListe
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });
 $('clearFiltersBtn').addEventListener('click', () => {
-  filters.genres = new Set(); filters.jtags = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
+  filters.jtags = new Set(); filters.actress = '';
   filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   syncPanel(); applyFilters();
 });
@@ -1644,7 +1614,7 @@ async function loadCatalog() {
         })
         .catch(() => { /* one bad part must not blank the whole list */ })
         .finally(() => { done++; renderIfActive(key, done, totalParts); })));
-    } catch (e) { /* e.g. the English manifest is not deployed yet */ }
+    } catch (e) { /* e.g. the 無碼區 manifest is not deployed yet */ }
   };
   try {
     await Promise.all([loadOne('data/manifest.json', 'zh'), loadOne('data/en-manifest.json', 'en')]);
@@ -1659,7 +1629,7 @@ async function loadCatalog() {
   }
 }
 
-// ---------- Section switch: 中文區 / 無字幕區 ----------
+// ---------- Section switch: 中文區 / 無碼區 ----------
 // Everything follows the section: list, search, filters, sort, paging,
 // Load More, player, tap-to-preview and watched/progress records.
 // Filters reset on switch (each section starts unfiltered); the two
@@ -1672,7 +1642,7 @@ function switchSection(next) {
   progressMap = progressStore[section];
   videos = catalogs[section] || [];
   manifestUpdated = manifestUpdatedBy[section];
-  filters.genres = new Set(); filters.jtags = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
+  filters.jtags = new Set(); filters.actress = '';
   filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => {
     const on = b.dataset.section === section;
@@ -1686,7 +1656,7 @@ function switchSection(next) {
   window.scrollTo({ top: 0 });
 }
 document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => b.addEventListener('click', () => switchSection(b.dataset.section)));
-// The saved section may be English: reflect it in the toggle on load
+// The saved section may be 無碼區: reflect it in the toggle on load
 // (default is Chinese, so nothing changes for a first visit).
 document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => {
   const on = b.dataset.section === section;

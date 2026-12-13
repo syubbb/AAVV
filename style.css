@@ -17,16 +17,16 @@
 body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", system-ui, sans-serif; }
 .code-font { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 
-/* Section switch (中文區 / 無字幕區) in the top bar; default is 中文區 */
+/* Section switch (中文區 / 無碼區) in the top bar; default is 中文區 */
 .section-seg { flex: 0 0 auto; }
 .section-seg .seg-btn { padding: 8px 14px; font-size: 14px; }
-/* English-section subtitle note in the player details: the subtitles
-   are burned into the frames, no subtitle file exists, so no Chinese
-   translation is possible. */
+/* 無碼區 subtitle note in the player details: shown only for videos
+   without burned-in Chinese subtitles (Japanese audio only); the
+   Whisper translation overlay appears once its subs file exists. */
 .sub-note { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--gold); background: rgba(245,197,24,.08); border: 1px solid rgba(245,197,24,.35); border-radius: var(--radius); padding: 8px 10px; }
 .sub-note[hidden] { display: none; }
 
-/* Header: sticky, two rows — row 1: 中文區/無字幕區 + 分類篩選;
+/* Header: sticky, two rows — row 1: 中文區/無碼區 + 分類篩選;
    row 2: full-width search. Nothing is squeezed into one row, so on a
    phone the search box and the filter button are never cut off. */
 .topbar { position: sticky; top: 0; z-index: 30; background: rgba(11,11,15,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
@@ -165,9 +165,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .no-stream[hidden] { display: none; }
 .retry-btn { pointer-events: auto; background: var(--accent); color: #fff; border: 0; border-radius: 999px; padding: 9px 18px; font-size: 14px; cursor: pointer; }
 
-/* Chinese subtitle overlay (OCR translation, English section only):
-   sits at the bottom of the video frame, over the burned-in English
-   subtitle band, so the Chinese text covers it. pointer-events none:
+/* Chinese subtitle overlay (Whisper translation, 無碼區 only):
+   sits at the bottom of the video frame. pointer-events none:
    taps pass through to the video / tap zones. Never hidden with the
    controls — subtitles stay visible while watching.
    Size: default 15px (was 20px — a 17-char line wrapped to 3 lines and

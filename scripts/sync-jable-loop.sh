@@ -29,6 +29,16 @@ while true; do
   else
     log "back-catalog round FAILED; retry after sleep"
   fi
+  # Uncensored refresh (2026-12-13: EN zone is now Jable 無碼區).
+  # Runs AFTER sync-jable so dual-listed (zh-subbed uncensored) codes
+  # are copied with their freshly refreshed ZH streams; EN-only codes
+  # get their ~3h tokens re-fetched here. Never touches MissAV.
+  log "uncensored refresh starting (Jable 無碼區)"
+  if PAGES=0 MAX_DETAIL=1000 CONCURRENCY=6 node scripts/sync-jable-uncensored.mjs >> "$LOG" 2>&1; then
+    log "uncensored refresh done: total=$(node -e "console.log(JSON.parse(require('fs').readFileSync('data/en-manifest.json','utf8')).total)" 2>/dev/null)"
+  else
+    log "uncensored refresh FAILED; continuing anyway"
+  fi
   log "sleeping 2h (streams live ~3h, so refresh at most 2h after fetch)"
   sleep 7200
 done

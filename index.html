@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261213u">
+<link rel="stylesheet" href="style.css?v=20261213v">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="seg section-seg" id="sectionSeg" role="tablist" aria-label="影片區">
       <button type="button" class="seg-btn on" data-section="zh" role="tab" aria-selected="true">中文區</button>
-      <button type="button" class="seg-btn" data-section="en" role="tab" aria-selected="false">無字幕區</button>
+      <button type="button" class="seg-btn" data-section="en" role="tab" aria-selected="false">無碼區</button>
     </div>
     <div class="search-wrap">
       <input id="searchInput" type="search" placeholder="搜尋番號、標題、女優…" aria-label="搜尋番號、標題或女優" autocomplete="off">
@@ -42,10 +42,6 @@
       </select>
       <button id="clearFiltersBtn" class="clear-filters" type="button">清除全部篩選</button>
     </div>
-    <div class="filter-group"><h3>熱門類型</h3><div id="genreChips" class="chips"></div></div>
-    <div class="filter-group"><h3>發行商</h3><div id="makerChips" class="chips"></div></div>
-    <div class="filter-group"><h3>導演</h3><div id="directorChips" class="chips"></div></div>
-    <div class="filter-group"><h3>標籤</h3><div id="labelChips" class="chips"></div></div>
     <div class="filter-group"><h3>熱門女優</h3><div id="actressChips" class="chips"></div></div>
     <div id="jableGroups"></div>
   </div>
@@ -155,7 +151,7 @@
     </div>
     <div class="meta">
       <h2 id="pTitleZh"></h2>
-      <p id="pSubNote" class="sub-note" hidden>無字幕區英文字幕燒在畫面裡，以 OCR 翻譯成中文字幕疊加顯示；尚未製作中文字幕的影片仍只有英文字幕。</p>
+      <p id="pSubNote" class="sub-note" hidden>無碼區：有中文字幕的燒在畫面裡，沒有的只有原音日語。</p>
       <dl id="pMeta"></dl>
       <div id="pGenres" class="chips"></div>
       <div id="pJable" class="chips"></div>
@@ -167,7 +163,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213y"></script>
+<script src="app.js?v=20261213z"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

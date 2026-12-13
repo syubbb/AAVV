@@ -62,6 +62,11 @@ for i, v in enumerate(cat):
     # to the Whisper queue (data/en-whisper-queue.json), not this one.
     if v.get('version') == 'none' or v.get('sub_source') == 'whisper':
         continue
+    # 2026-12-13: EN zone is now Jable 無碼區. Jable videos have no
+    # burned-in English subtitles at all, so OCR can never find
+    # anything on them — Whisper (Japanese audio) is their only route.
+    if v.get('source') == 'jable':
+        continue
     slug = v['code'].lower()
     out = os.path.join(subs_dir, slug + '.json')
     done = False

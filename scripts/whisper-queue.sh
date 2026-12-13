@@ -69,6 +69,12 @@ def whisper_complete(path):
 for v in cat:
     if not v.get('stream_url'):
         continue
+    # 2026-12-13: EN zone is now Jable 無碼區. A Jable video whose own
+    # categories include 中文字幕 already has Chinese subtitles burned
+    # into the picture — Whisper would waste ~37 min re-transcribing
+    # it. Only queue Jable videos WITHOUT burned-in Chinese subs.
+    if '中文字幕' in (v.get('jcats') or []) or '中文字幕' in (v.get('genres') or []):
+        continue
     slug = v['code'].lower()
     dur = v.get('duration_sec') or 0
     # Complete Whisper subs -> done; complete OCR subs -> done too
