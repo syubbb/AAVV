@@ -381,12 +381,13 @@ function selectedFilterItems() {
   return items;
 }
 function renderActiveFilters() {
-  const items = selectedFilterItems();
-  const pop = $('activeFilters'), itemsEl = $('activeFilterItems');
-  if (!items.length) { pop.hidden = true; itemsEl.innerHTML = ''; return; }
-  itemsEl.innerHTML = items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
-  itemsEl.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { selectedPopClosed = false; items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
-  pop.hidden = selectedPopClosed || !filterPanel.hidden;
+  // (2026-12-14) Jing: the top selected-filters strip is not shown any
+  // more — it took a whole row and blocked the list behind it. The
+  // selected list lives only inside the filter panel (renderPanelSelected),
+  // shown only while the panel is open. This function now only keeps the
+  // strip hidden; callers still invoke it on every filter change.
+  const pop = $('activeFilters');
+  pop.hidden = true;
 }
 // (2026-12-14) Same selected list, inside the filter panel just under
 // the 觀看狀態 row: while the panel is open the top pop-up is hidden,
@@ -395,7 +396,9 @@ function renderActiveFilters() {
 function renderPanelSelected() {
   const el = $('panelSelected'), itemsEl = $('panelSelectedItems');
   const items = selectedFilterItems();
-  if (!items.length) { el.hidden = true; itemsEl.innerHTML = ''; return; }
+  // Only shown while the filter panel is open (Jing 2026-12-14: no
+  // selected-filters strip outside the open panel at all).
+  if (!items.length || filterPanel.hidden) { el.hidden = true; itemsEl.innerHTML = ''; return; }
   el.hidden = false;
   itemsEl.innerHTML = items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
   itemsEl.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
@@ -1890,8 +1893,8 @@ searchInput.addEventListener('input', () => { filters.q = searchInput.value; syn
 clearSearchBtn.addEventListener('click', () => {
   searchInput.value = ''; filters.q = ''; syncClearSearchBtn(); applyFilters(); searchInput.focus();
 });
-filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; filterFooter.hidden = filterPanel.hidden; renderActiveFilters(); });
-$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; filterFooter.hidden = true; renderActiveFilters(); });
+filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; filterFooter.hidden = filterPanel.hidden; renderActiveFilters(); renderPanelSelected(); });
+$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; filterFooter.hidden = true; renderActiveFilters(); renderPanelSelected(); });
 // Dismiss the top selected-filters pop-up (it comes back on the next
 // filter change, when renderActiveFilters runs with new selections).
 $('selectedPopClose').addEventListener('click', () => { selectedPopClosed = true; $('activeFilters').hidden = true; });

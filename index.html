@@ -20,12 +20,11 @@
     <button id="filterBtn" class="btn ghost" type="button">分類篩選</button>
     <button id="bulkRefreshBtn" class="btn ghost" type="button">更新串流</button>
   </div>
-  <!-- Selected filters pop up HERE, at the top, as an in-flow row inside
-       the sticky header: it takes layout space and pushes the content
-       below (count line, 片單已更新 line, video list) down instead of
-       floating over it — it must never cover anything behind it.
-       Each item has its own ✕ to cancel; the × at the right dismisses
-       the whole strip. -->
+  <!-- (2026-12-14) Jing: this top selected-filters strip is no longer
+       shown at all — it took a whole row and blocked the list. The
+       selected list lives only inside the filter panel (#panelSelected),
+       shown only while the panel is open. The div stays in the DOM
+       (always hidden) so existing lookups keep working. -->
   <div id="activeFilters" class="selected-pop" hidden>
     <span class="af-label">已選擇：</span>
     <span id="activeFilterItems" class="af-items"></span>
@@ -56,7 +55,7 @@
     </div>
     <!-- 已選篩選（Jing, 2026-12-14）：面板打開時，在觀看狀態列下方顯示
          目前點過的篩選目標，每個標籤旁邊有 ✕，點 ✕ 只關那一個。
-         面板關著時，置頂浮層 #activeFilters 負責顯示同一份清單。 -->
+         面板關著時不顯示已選清單（頂部 #activeFilters 浮層已停用）。 -->
     <div id="panelSelected" class="panel-selected" hidden>
       <span class="af-label">已選：</span>
       <span id="panelSelectedItems" class="af-items"></span>
@@ -192,7 +191,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261214h"></script>
+<script src="app.js?v=20261214i"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>
