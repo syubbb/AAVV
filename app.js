@@ -835,39 +835,109 @@ function cancelLongPressTimer() {
   if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
   lpCard = null; lpPointerId = null;
 }
+// Resolve a stream for the preview, exactly like the main player does:
+// (1) verify the stored URL is alive (fetch the playlist, it must contain
+// #EXTM3U); (2) only if it is missing or dead, re-fetch the detail page
+// in the browser and unpack the player script. Returns a URL or null.
+async function resolvePreviewStream(v) {
+  if (v.stream_url) {
+    try {
+      const r = await fetchWithTimeout(v.stream_url, 8000);
+      const txt = await r.text();
+      if (r.ok && txt.includes('#EXTM3U')) return v.stream_url;
+    } catch (e) { /* fall through to live re-fetch */ }
+  }
+  try {
+    const r = await fetchWithTimeout(`https://missav.living/${detailSlug(v)}-chinese-subtitle`, 12000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const html = await r.text();
+    const url = extractStream(html);
+    if (url) { v.stream_url = url; return url; }
+  } catch (e) { /* no live stream either */ }
+  return null;
+}
 async function openPreview(code) {
   const v = videos.find((x) => x.code === code);
   if (!v) return;
   suppressClickUntil = Date.now() + 600;
   previewLabel.textContent = `${displayCode(v)} · 精彩預覽`;
-  previewHint.textContent = '預覽中，放開停止';
+  previewHint.textContent = '載入預覽中…';
   setMediaTitle(true); // the preview is also playback: same media title
   previewVideo.muted = true;
   previewVideo.loop = true;
+  previewVideo.playsInline = true;
+  previewVideo.preload = 'auto';
+  // Show the cover immediately so the box is never a black frame while the
+  // stream buffers; real frames replace the poster once playback starts.
+  if (v.cover_url) previewVideo.poster = v.cover_url;
   previewOverlay.hidden = false;
   document.body.style.overflow = 'hidden';
-  if (!v.stream_url) { previewHint.textContent = '這部片沒有可預覽的片段'; return; }
-  const startAt = () => {
-    if (previewVideo.duration && isFinite(previewVideo.duration)) {
-      previewVideo.currentTime = Math.min(previewVideo.duration * 0.45, Math.max(0, previewVideo.duration - 20));
-    }
-    previewVideo.play().catch(() => {});
+  // Why the old preview was black on iPhone (MANX-037's stored stream was
+  // verified alive, so it was not a dead stream): the old code waited for
+  // 'loadedmetadata' before calling play(), then set currentTime to
+  // duration * 0.45 BEFORE play(). On iOS Safari's native HLS the master
+  // playlist reports duration as Infinity until playback actually starts,
+  // so the seek target became Infinity and the video stalled black
+  // forever; Safari also often only starts loading HLS metadata after
+  // play() is called, so waiting for metadata before play() can deadlock.
+  // Fix: call play() FIRST, then seek to the 45% highlight only once
+  // playback has really started, using the stored duration_sec as a
+  // fallback when video.duration is still Infinity.
+  let seekDone = false, triedRefetch = false;
+  const seekToHighlight = () => {
+    if (seekDone) return;
+    const total = (previewVideo.duration && isFinite(previewVideo.duration))
+      ? previewVideo.duration : (v.duration_sec || 0);
+    if (!total) return;
+    seekDone = true;
+    previewVideo.currentTime = Math.min(total * 0.45, Math.max(0, total - 20));
   };
-  previewVideo.addEventListener('error', () => { previewHint.textContent = '預覽無法播放'; }, { once: true });
-  if (previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
-    previewVideo.src = v.stream_url;
-    previewVideo.addEventListener('loadedmetadata', startAt, { once: true });
-  } else {
-    const ok = await ensureHls();
-    if (previewOverlay.hidden) return; // closed while loading
-    if (ok && window.Hls && Hls.isSupported()) {
-      previewHls = new Hls({ maxBufferLength: 30 });
-      previewHls.loadSource(v.stream_url);
-      previewHls.attachMedia(previewVideo);
-      previewHls.on(Hls.Events.MANIFEST_PARSED, startAt);
-      previewHls.on(Hls.Events.ERROR, () => { previewHint.textContent = '預覽無法播放'; });
-    } else previewHint.textContent = '預覽無法播放';
-  }
+  const startPlayback = () => {
+    const p = previewVideo.play();
+    if (p && p.catch) p.catch(() => { previewHint.textContent = '點一下開始預覽'; });
+  };
+  previewVideo.addEventListener('playing', () => {
+    previewHint.textContent = '預覽中，放開停止';
+    seekToHighlight();
+  }, { once: true });
+  // If the video pauses again after the seek (buffering), resume it.
+  previewVideo.addEventListener('pause', () => {
+    if (!previewOverlay.hidden && previewVideo.currentTime > 0) startPlayback();
+  });
+  const onPreviewError = async () => {
+    if (previewOverlay.hidden) return;
+    if (!triedRefetch) {
+      triedRefetch = true;
+      previewHint.textContent = '串流失效，重新取得中…';
+      const url = await resolvePreviewStream(v);
+      if (previewOverlay.hidden) return;
+      if (url) { attachPreview(url); return; }
+    }
+    previewHint.textContent = '預覽無法播放';
+  };
+  previewVideo.addEventListener('error', onPreviewError, { once: true });
+  const attachPreview = (url) => {
+    if (previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
+      previewVideo.src = url;
+      startPlayback(); // play first; metadata/seek happen after playback starts
+    } else {
+      ensureHls().then((ok) => {
+        if (previewOverlay.hidden) return;
+        if (ok && window.Hls && Hls.isSupported()) {
+          if (previewHls) { previewHls.destroy(); previewHls = null; }
+          previewHls = new Hls({ maxBufferLength: 30 });
+          previewHls.loadSource(url);
+          previewHls.attachMedia(previewVideo);
+          previewHls.on(Hls.Events.MANIFEST_PARSED, startPlayback);
+          previewHls.on(Hls.Events.ERROR, () => { previewHint.textContent = '預覽無法播放'; });
+        } else previewHint.textContent = '預覽無法播放';
+      });
+    }
+  };
+  const url = await resolvePreviewStream(v);
+  if (previewOverlay.hidden) return; // closed while resolving
+  if (!url) { previewHint.textContent = '這部片沒有可預覽的片段'; return; }
+  attachPreview(url);
 }
 function closePreview() {
   if (previewOverlay.hidden) return;
@@ -877,6 +947,7 @@ function closePreview() {
   suppressClickUntil = Date.now() + 400;
   previewVideo.pause();
   previewVideo.removeAttribute('src');
+  previewVideo.removeAttribute('poster');
   previewVideo.load();
   if (previewHls) { previewHls.destroy(); previewHls = null; }
 }
@@ -901,6 +972,16 @@ function endLongPress(e) {
 grid.addEventListener('pointerup', endLongPress);
 grid.addEventListener('pointercancel', endLongPress);
 previewOverlay.addEventListener('click', closePreview);
+// If autoplay was blocked, tapping the preview video itself resumes it
+// instead of closing the preview (the overlay click above would close it).
+previewVideo.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (previewVideo.paused) {
+    previewHint.textContent = '預覽中，放開停止';
+    const p = previewVideo.play();
+    if (p && p.catch) p.catch(() => { previewHint.textContent = '點一下開始預覽'; });
+  }
+});
 // Block the system long-press menu on covers so it never appears.
 grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
 
