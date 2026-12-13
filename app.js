@@ -99,6 +99,14 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&am
 // suffix stored in the data (e.g. "IPZZ-997-CHINESE-SUBTITLE" shows
 // as "IPZZ-997", like the Space).
 function displayCode(v) { return String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, ''); }
+// Symbol-insensitive compare for search: strip every symbol so
+// "IPZZ-997", "IPZZ997", "IPZZ 997" and "IPZZ_997" all match the same
+// video. Only letters/digits (incl. CJK) are compared; full-width
+// characters are folded to half-width first.
+function norm(s) {
+  return String(s || '').toLowerCase().normalize('NFKC')
+    .replace(/[^a-z0-9\u4e00-\u9fff\u3040-\u30ff\u3400-\u4dbf]/g, '');
+}
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
 function activeFilterCount() {
   return filters.genres.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
@@ -111,8 +119,13 @@ function applyFilters() {
   const q = filters.q.trim().toLowerCase();
   filtered = videos.filter((v) => {
     if (q) {
-      const hay = [v.code, displayCode(v), v.title_zh, v.title_jp, ...(v.actresses || [])].join(' ').toLowerCase();
-      if (!hay.includes(q)) return false;
+      const qn = norm(q);
+      const fields = [v.code, displayCode(v), v.title_zh, v.title_jp, ...(v.actresses || [])];
+      // Symbol-insensitive match on every field; fall back to the raw
+      // substring match so a query that is only symbols still works.
+      const hit = (qn && fields.some((f) => norm(f).includes(qn)))
+        || fields.join(' ').toLowerCase().includes(q);
+      if (!hit) return false;
     }
     // Genre/tag chips are OR (union): a video shows if it matches ANY selected tag,
     // not only if it matches ALL of them.
@@ -460,10 +473,46 @@ function applySubPrefs() {
   subOverlay.style.setProperty('--sub-size', subSize + 'px');
   try { localStorage.setItem(LS_SUB_ON, subOn ? '1' : '0'); localStorage.setItem(LS_SUB_SIZE, String(subSize)); } catch (e) { /* ignore */ }
 }
+// Native WebVTT track built from the same OCR cues. iPhone Safari
+// plays fullscreen with video.webkitEnterFullscreen(), which shows
+// only the <video> element — the DOM overlay is left behind, so
+// without a native track the Chinese subs vanish in fullscreen.
+// The track is shown only while fullscreen (syncSubTrackMode);
+// inline playback keeps using the DOM overlay so subs never double.
+function fmtVTT(sec) {
+  const ms = Math.round(sec * 1000);
+  const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000),
+    s = Math.floor((ms % 60000) / 1000), r = ms % 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(r).padStart(3, '0')}`;
+}
+function syncSubTrackMode() {
+  const fs = !!document.fullscreenElement || !!video.webkitDisplayingFullscreen;
+  video.querySelectorAll('track[data-aavv-sub]').forEach((tr) => {
+    try { if (tr.track) tr.track.mode = fs ? 'showing' : 'hidden'; } catch (e) { /* ignore */ }
+  });
+}
+function attachSubTrack(cues) {
+  video.querySelectorAll('track[data-aavv-sub]').forEach((tr) => tr.remove());
+  const body = cues.filter((c) => c.zh)
+    .map((c) => `${fmtVTT(c.start)} --> ${fmtVTT(c.end)}\n${String(c.zh).replace(/\n/g, ' ')}`).join('\n\n');
+  const tr = document.createElement('track');
+  tr.setAttribute('data-aavv-sub', '1');
+  tr.kind = 'subtitles'; tr.label = '中文字幕'; tr.srclang = 'zh'; tr.default = true;
+  // data: URI, not a blob URL: works in Safari and needs no
+  // URL.createObjectURL (which some embedded webviews lack).
+  tr.src = `data:text/vtt;charset=utf-8,${encodeURIComponent(`WEBVTT\n\n${body}\n`)}`;
+  video.appendChild(tr);
+  tr.addEventListener('load', syncSubTrackMode);
+  setTimeout(syncSubTrackMode, 300);
+}
+video.addEventListener('webkitbeginfullscreen', syncSubTrackMode);
+video.addEventListener('webkitendfullscreen', syncSubTrackMode);
+document.addEventListener('fullscreenchange', syncSubTrackMode);
 async function loadSubs(v) {
   subCues = null;
   subOverlay.hidden = true;
   subRow.hidden = true;
+  video.querySelectorAll('track[data-aavv-sub]').forEach((tr) => tr.remove());
   if (section !== 'en') return;
   const slug = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
   try {
@@ -475,9 +524,11 @@ async function loadSubs(v) {
     subCues = doc.cues;
     subRow.hidden = false;
     const cov = doc.coverage ? `（${fmtHMS(doc.coverage.start)}–${fmtHMS(doc.coverage.end)}）` : '';
+    const partial = (doc.coverage && v.duration_sec && doc.coverage.end < v.duration_sec - 60) ? ' · 全片製作中' : '';
     const untranslated = doc.cues.filter((c) => !c.zh).length;
-    subInfo.textContent = `OCR 翻譯 · ${doc.cues.length} 句${cov}${untranslated ? ` · ${untranslated} 句未翻` : ''}`;
+    subInfo.textContent = `OCR 翻譯 · ${doc.cues.length} 句${cov}${partial}${untranslated ? ` · ${untranslated} 句未翻` : ''}`;
     $('pSubNote').hidden = true; // this video has Chinese subs now
+    attachSubTrack(doc.cues);
     applySubPrefs();
     renderSubs();
   } catch (e) { /* no subs file yet: the note under the player says so */ }
@@ -827,10 +878,13 @@ video.addEventListener('loadedmetadata', () => {
   setSeekUI(video.duration ? video.currentTime / video.duration : 0);
 });
 video.addEventListener('timeupdate', () => {
+  // Subs render first: on iOS native HLS duration can be NaN/Infinity
+  // at the start, and the old early-return below skipped renderSubs
+  // entirely, so no Chinese subs showed until duration resolved.
+  renderSubs();
   if (!video.duration || scrubbing) return;
   setSeekUI(video.currentTime / video.duration);
   timeLabel.textContent = `${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
-  renderSubs();
   const now = Date.now();
   if (current && now - lastSavedAt > 15000) {
     lastSavedAt = now;
@@ -841,6 +895,7 @@ video.addEventListener('timeupdate', () => {
 // Tap on the video itself: if the controls are hidden, the tap only
 // reveals them (no pause, no seek); if they are shown, it toggles play.
 // A tap that ends a swipe is ignored (the swipe already navigated).
+video.addEventListener('seeked', renderSubs); // subs must update right after a seek/resume jump, not only on timeupdate
 video.addEventListener('click', () => {
   if (Date.now() < suppressClickUntil) return;
   if (!controlsVisible) { showControls(); return; }
