@@ -3,7 +3,7 @@
 // Data: zh: data/manifest.json + data/parts/*.json;
 //       en: data/en-manifest.json + data/en-parts/*.json (newest first).
 // The two sections never mix: list, search, filters, sort, paging,
-// player, long-press preview and watched/progress records are all
+// player, tap-to-preview in place and watched/progress records are all
 // per-section (watched/progress live in separate localStorage keys).
 // English subtitles are burned into the video frames — there is no
 // subtitle file, so Chinese subtitles come from Whisper first:
@@ -189,6 +189,7 @@ function cardHTML(v) {
 }
 
 function renderGrid(reset) {
+  if (reset) closePreview(false); // re-render wipes the cards: stop any in-place preview first
   if (reset) grid.innerHTML = '';
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
@@ -345,7 +346,7 @@ function buildFacets() {
 // "成人中文影片". So (1) the static <title> is now the same text,
 // (2) title/artist/album are all filled in, and (3) every 'play' /
 // 'playing' event re-applies the metadata, on both the main player
-// and the long-press preview. The version query (?v=...) is bumped
+// and the tap-to-preview. The version query (?v=...) is bumped
 // too, so a cached app.js cannot survive.
 const NOW_PLAYING_TITLE = '目前播放影片中...';
 function setMediaTitle(playing) {
@@ -903,7 +904,7 @@ overlay.addEventListener('pointerup', (e) => {
 overlay.addEventListener('pointercancel', () => { swipeStart = null; });
 let listSwipeStart = null;
 grid.addEventListener('pointerdown', (e) => {
-  if (!overlay.hidden || !previewOverlay.hidden) return;
+  if (!overlay.hidden || previewCard) return;
   listSwipeStart = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
 });
 grid.addEventListener('pointerup', (e) => {
@@ -1111,34 +1112,22 @@ $('watchedBtn').addEventListener('click', () => {
   saveWatched(); saveProgress(); updateWatchedBtn(); renderCounts();
 });
 
-// ---------- Long-press highlight preview ----------
-// Hold a card cover (~500ms, without moving) to preview a muted highlight
-// clip from the middle of the video. The preview is STICKY: once it opens
-// it keeps playing — releasing your finger does NOT stop it; only a tap
-// somewhere else (outside the preview) closes it. A plain tap still
-// opens the full player. The phone's own long-press menu (share / save /
-// copy) is suppressed: contextmenu is cancelled and the cover has
-// -webkit-touch-callout: none in CSS, so a long press triggers OUR
-// preview, not the system menu.
+// ---------- Tap-to-preview: tap a cover once, it plays in place ----------
+// Like MissAV's list: a single tap on a card cover turns the cover itself
+// into a muted looping highlight clip (from ~45% of the video), right
+// where the card is — no full-screen overlay, no long press. Tap the
+// playing preview again (or tap the card body) to open the full player.
+// Tapping anywhere else stops the preview and restores the cover.
+// The old long-press flow (500ms hold + full-screen overlay) is gone.
 //
-// Speed: the old flow waited for the 500ms hold AND THEN fetched the
-// playlist to verify the stored stream before attaching anything, so the
-// first frame took seconds. Now three things happen in parallel while the
-// finger is still holding: (1) on pointerdown we prefetch the stream
-// resolution and preload hls.js, so it is usually done by the time the
-// 500ms hold fires; (2) on open we attach the stored stream immediately
-// (optimistic) and start playing at once; (3) verification runs in the
-// background and only re-attaches if the stored stream turns out dead.
-const previewOverlay = $('previewOverlay'), previewVideo = $('previewVideo'),
-  previewLabel = $('previewLabel'), previewHint = $('previewHint');
-const LONG_PRESS_MS = 500, MOVE_CANCEL_PX = 12;
-let lpTimer = null, lpCard = null, lpPointerId = null, lpX = 0, lpY = 0,
-  lpFired = false, previewHls = null, suppressClickUntil = 0,
-  previewPrefetch = null, previewAttachedUrl = null;
-function cancelLongPressTimer() {
-  if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
-  lpCard = null; lpPointerId = null;
-}
+// Speed: on pointerdown we prefetch the stream resolution and preload
+// hls.js, so the tap's click usually finds the playlist already
+// verified; on open we attach the stored stream immediately (optimistic)
+// and verify in the background, re-attaching only if it turns out dead.
+let previewCard = null, previewThumb = null, previewThumbHTML = '',
+  previewVideo = null, previewHls = null, previewAttachedUrl = null,
+  previewPrefetch = null, previewCode = null, suppressClickUntil = 0;
+function previewActive() { return !!previewCard; }
 // Resolve a stream for the preview, exactly like the main player does:
 // (1) verify the stored URL is alive (fetch the playlist, it must contain
 // #EXTM3U); (2) only if it is missing or dead, re-fetch the detail page
@@ -1172,30 +1161,47 @@ function getPreviewStream(v) {
   return promise;
 }
 // Start resolving this video's stream (and preload hls.js) while the
-// finger is still holding the card, so playback can start the moment the
-// 500ms hold fires instead of only then starting to fetch.
+// finger is going down, so playback can start the moment the tap lands
+// instead of only then starting to fetch.
 function prefetchPreview(code) {
   const v = videos.find((x) => x.code === code);
   if (!v) return;
   if (!window.Hls) ensureHls(); // Safari: native HLS, this is a no-op
   previewPrefetch = { code, promise: getPreviewStream(v) };
 }
+function makePreviewVideo(v) {
+  const el = document.createElement('video');
+  el.muted = true;
+  el.loop = true;
+  el.playsInline = true;
+  el.preload = 'auto';
+  el.title = '目前播放影片中...';
+  el.className = 'inline-preview';
+  // Show the cover immediately so the thumb is never a black frame while
+  // the stream buffers; real frames replace the poster once playback starts.
+  if (v.cover_url) el.poster = v.cover_url;
+  return el;
+}
 async function openPreview(code) {
   const v = videos.find((x) => x.code === code);
   if (!v) return;
-  suppressClickUntil = Date.now() + 600;
-  previewLabel.textContent = `${displayCode(v)} · 精彩預覽`;
-  previewHint.textContent = '載入預覽中…';
+  const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`);
+  if (!card) return;
+  if (previewCode === code && previewCard === card) return; // already previewing here
+  closePreview(false);
+  previewCard = card;
+  previewCode = code;
+  previewThumb = card.querySelector('.thumb');
+  previewThumbHTML = previewThumb.innerHTML;
+  previewVideo = makePreviewVideo(v);
+  previewThumb.innerHTML = '';
+  previewThumb.appendChild(previewVideo);
+  const tag = document.createElement('span');
+  tag.className = 'preview-tag';
+  tag.textContent = '預覽中 · 再點進播放器';
+  previewThumb.appendChild(tag);
+  card.classList.add('previewing');
   setMediaTitle(true); // the preview is also playback: same media title
-  previewVideo.muted = true;
-  previewVideo.loop = true;
-  previewVideo.playsInline = true;
-  previewVideo.preload = 'auto';
-  // Show the cover immediately so the box is never a black frame while the
-  // stream buffers; real frames replace the poster once playback starts.
-  if (v.cover_url) previewVideo.poster = v.cover_url;
-  previewOverlay.hidden = false;
-  document.body.style.overflow = 'hidden';
   // Why the old preview was black on iPhone (MANX-037's stored stream was
   // verified alive, so it was not a dead stream): the old code waited for
   // 'loadedmetadata' before calling play(), then set currentTime to
@@ -1218,29 +1224,26 @@ async function openPreview(code) {
   };
   const startPlayback = () => {
     const p = previewVideo.play();
-    if (p && p.catch) p.catch(() => { previewHint.textContent = '點一下開始預覽'; });
+    if (p && p.catch) p.catch(() => { /* tap the preview again to retry */ });
   };
-  previewVideo.addEventListener('playing', () => {
-    previewHint.textContent = '預覽中，點其他地方取消';
-    seekToHighlight();
-  }, { once: true });
+  previewVideo.addEventListener('playing', () => { seekToHighlight(); }, { once: true });
   // Preview re-applies the media title on every (re)start too: the
   // once-only handler above does not cover resume-after-pause.
-  previewVideo.addEventListener('playing', () => { if (!previewOverlay.hidden) setMediaTitle(true); });
+  previewVideo.addEventListener('playing', () => { if (previewActive()) setMediaTitle(true); });
   // If the video pauses again after the seek (buffering), resume it.
   previewVideo.addEventListener('pause', () => {
-    if (!previewOverlay.hidden && previewVideo.currentTime > 0) startPlayback();
+    if (previewActive() && previewVideo.currentTime > 0) startPlayback();
   });
   const onPreviewError = async () => {
-    if (previewOverlay.hidden) return;
+    if (!previewActive()) return;
     if (!triedRefetch) {
       triedRefetch = true;
-      previewHint.textContent = '串流失效，重新取得中…';
       const url = await getPreviewStream(v); // shared cached promise
-      if (previewOverlay.hidden) return;
+      if (!previewActive() || previewCode !== code) return;
       if (url && url !== previewAttachedUrl) { attachPreview(url); return; }
     }
-    previewHint.textContent = '預覽無法播放';
+    const t = previewThumb && previewThumb.querySelector('.preview-tag');
+    if (t) t.textContent = '預覽無法播放';
   };
   previewVideo.addEventListener('error', onPreviewError, { once: true });
   const attachPreview = (url) => {
@@ -1250,101 +1253,92 @@ async function openPreview(code) {
       startPlayback(); // play first; metadata/seek happen after playback starts
     } else {
       ensureHls().then((ok) => {
-        if (previewOverlay.hidden) return;
+        if (!previewActive() || previewCode !== code) return;
         if (ok && window.Hls && Hls.isSupported()) {
           if (previewHls) { previewHls.destroy(); previewHls = null; }
           previewHls = new Hls({ maxBufferLength: 30 });
           previewHls.loadSource(url);
           previewHls.attachMedia(previewVideo);
           previewHls.on(Hls.Events.MANIFEST_PARSED, startPlayback);
-          previewHls.on(Hls.Events.ERROR, () => { previewHint.textContent = '預覽無法播放'; });
-        } else previewHint.textContent = '預覽無法播放';
+          previewHls.on(Hls.Events.ERROR, () => {
+            const t = previewThumb && previewThumb.querySelector('.preview-tag');
+            if (t) t.textContent = '預覽無法播放';
+          });
+        } else {
+          const t = previewThumb && previewThumb.querySelector('.preview-tag');
+          if (t) t.textContent = '預覽無法播放';
+        }
       });
     }
   };
   // Optimistic attach: play the stored stream AT ONCE instead of waiting
   // for verification — the playlist fetch usually finished during the
-  // 500ms hold (prefetch), and a dead stored URL is caught by the error
+  // pointerdown prefetch, and a dead stored URL is caught by the error
   // handler / the background check below, which re-attaches a live one.
   previewAttachedUrl = null;
   if (v.stream_url) attachPreview(v.stream_url);
-  // Background verification (reuses the prefetched promise when the hold
+  // Background verification (reuses the prefetched promise when the tap
   // already started it): only re-attach if the stored stream turned out
   // dead AND nothing is playing yet — never interrupt a playing preview.
   const prefetched = (previewPrefetch && previewPrefetch.code === code) ? previewPrefetch.promise : null;
   previewPrefetch = null;
   const url = await (prefetched || getPreviewStream(v));
-  if (previewOverlay.hidden) return; // closed while resolving
+  if (!previewActive() || previewCode !== code) return; // closed while resolving
   if (!url) {
-    if (previewVideo.paused && !previewVideo.currentTime) previewHint.textContent = '這部片沒有可預覽的片段';
+    if (previewVideo.paused && !previewVideo.currentTime) {
+      const t = previewThumb.querySelector('.preview-tag');
+      if (t) t.textContent = '這部片沒有可預覽的片段';
+    }
     return;
   }
   if (url !== previewAttachedUrl && previewVideo.paused && !previewVideo.currentTime) attachPreview(url);
 }
-function closePreview() {
-  if (previewOverlay.hidden) return;
-  previewOverlay.hidden = true;
-  document.body.style.overflow = '';
-  setMediaTitle(false);
-  suppressClickUntil = Date.now() + 400;
-  previewVideo.pause();
-  previewVideo.removeAttribute('src');
-  previewVideo.removeAttribute('poster');
-  previewVideo.load();
+function closePreview(suppress = true) {
+  if (!previewCard) return;
+  if (suppress) suppressClickUntil = Date.now() + 400;
+  if (previewVideo) previewVideo.pause();
+  if (previewHls) { previewHls.destroy(); previewHls = null; }
+  if (previewThumb) previewThumb.innerHTML = previewThumbHTML;
+  previewCard.classList.remove('previewing');
+  previewCard = null;
+  previewThumb = null;
+  previewThumbHTML = '';
+  previewVideo = null;
   previewAttachedUrl = null;
   previewPrefetch = null;
-  if (previewHls) { previewHls.destroy(); previewHls = null; }
+  previewCode = null;
+  setMediaTitle(false);
 }
+// Prefetch on pointerdown so the stream is usually verified by tap time.
 grid.addEventListener('pointerdown', (e) => {
   const card = e.target.closest('.card');
   if (!card) return;
-  cancelLongPressTimer();
-  lpCard = card; lpPointerId = e.pointerId; lpX = e.clientX; lpY = e.clientY; lpFired = false;
-  prefetchPreview(card.dataset.code); // resolve the stream + preload hls.js during the hold
-  lpTimer = setTimeout(() => {
-    lpTimer = null;
-    lpFired = true;
-    openPreview(lpCard.dataset.code);
-  }, LONG_PRESS_MS);
+  prefetchPreview(card.dataset.code);
 });
-grid.addEventListener('pointermove', (e) => {
-  if (lpTimer && e.pointerId === lpPointerId && (Math.abs(e.clientX - lpX) > MOVE_CANCEL_PX || Math.abs(e.clientY - lpY) > MOVE_CANCEL_PX)) cancelLongPressTimer();
-});
-function endLongPress(e) {
-  if (lpTimer) cancelLongPressTimer();
-  // Releasing the finger NO LONGER closes the preview: once opened it
-  // stays playing until a tap somewhere else (see the document-level
-  // pointerdown below). Just clear the flag.
-  else if (lpFired && (!e || e.pointerId === lpPointerId)) { lpFired = false; }
-}
-grid.addEventListener('pointerup', endLongPress);
-grid.addEventListener('pointercancel', endLongPress);
-// Sticky preview: a tap anywhere OUTSIDE the preview overlay closes it.
-// The pointerdown that started the long-press happened while the overlay
-// was hidden, so it never triggers this; the release pointerup is not a
-// pointerdown either, so the preview survives it.
+// A tap anywhere OUTSIDE the previewing card stops the preview and
+// restores the cover. Taps on the previewing card itself are left alone:
+// the grid click handler decides (second tap → full player). Tapping
+// another card closes this preview but does NOT suppress that tap, so
+// its click can start a preview there right away.
 document.addEventListener('pointerdown', (e) => {
-  if (!previewOverlay.hidden && !previewOverlay.contains(e.target)) closePreview();
-});
-previewOverlay.addEventListener('click', closePreview);
-// If autoplay was blocked, tapping the preview video itself resumes it
-// instead of closing the preview (the overlay click above would close it).
-previewVideo.addEventListener('click', (e) => {
-  e.stopPropagation();
-  if (previewVideo.paused) {
-    previewHint.textContent = '預覽中，點其他地方取消';
-    const p = previewVideo.play();
-    if (p && p.catch) p.catch(() => { previewHint.textContent = '點一下開始預覽'; });
-  }
+  if (!previewActive()) return;
+  if (previewCard.contains(e.target)) return;
+  closePreview(!e.target.closest('.card'));
 });
 // Block the system long-press menu on covers so it never appears.
 grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
 
 // ---------- Grid wiring ----------
+// First tap on a cover plays the preview in place; a second tap on the
+// previewing card (or a tap on its body) opens the full player.
 grid.addEventListener('click', (e) => {
-  if (Date.now() < suppressClickUntil) return; // just finished a long-press preview: ignore the trailing tap
+  if (Date.now() < suppressClickUntil) return; // just closed a preview / swiped: ignore the trailing tap
   const card = e.target.closest('.card');
-  if (card) openVideo(card.dataset.code);
+  if (!card) return;
+  const code = card.dataset.code;
+  if (previewCard === card) { openVideo(code); return; } // second tap on a previewing card → full player
+  if (e.target.closest('.thumb')) { openPreview(code); return; } // first tap on the cover → preview in place
+  openVideo(code); // tap on the card body → full player
 });
 // Search clear (×): show only when there is text; tap clears the box and restores the full list.
 function syncClearSearchBtn() { clearSearchBtn.hidden = !searchInput.value; }
@@ -1429,7 +1423,7 @@ async function loadCatalog() {
 
 // ---------- Section switch: 中文區 / 無字幕區 ----------
 // Everything follows the section: list, search, filters, sort, paging,
-// Load More, player, long-press preview and watched/progress records.
+// Load More, player, tap-to-preview and watched/progress records.
 // Filters reset on switch (each section starts unfiltered); the two
 // catalogs are never merged.
 function switchSection(next) {
