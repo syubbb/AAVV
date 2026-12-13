@@ -267,34 +267,136 @@ function ensureHls() {
 }
 
 function loadStream(v) {
-  noStream.textContent = '正在取得播放來源…';
-  noStream.hidden = !v.stream_url;
   if (hls) { hls.destroy(); hls = null; }
   video.removeAttribute('src'); video.load();
-  if (!v.stream_url) { setPlayIcon(false); return; }
+  resolveStream(v);
+}
+
+// ---------- Stream resolving: stored URL first, live re-fetch as fallback ----------
+// The stored surrit playlist is verified live for FNS-283 / IPZZ-997, but
+// FNS-283's detail page is currently 404 on the mirror, so a fetch-only
+// design would make it unplayable. Order: (1) verify the stored URL is
+// alive (fetch the playlist, it must contain #EXTM3U); (2) only if it is
+// missing or dead, re-fetch the detail page in the browser (missav.living
+// sends Access-Control-Allow-Origin: *) and unpack the packed player
+// script, exactly like scripts/sync.mjs does on the server.
+const noStreamText = $('noStreamText'), retryStreamBtn = $('retryStreamBtn');
+function fetchWithTimeout(url, ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  return fetch(url, { signal: c.signal }).finally(() => clearTimeout(t));
+}
+function unpackPacked(src) {
+  const m = src.match(/eval\(function\(p,a,c,k,e,d\)\{[\s\S]*?\}\('((?:[^'\\]|\\.)*)',(\d+),(\d+),'((?:[^'\\]|\\.)*)'\.split\('\|'\)/);
+  if (!m) return null;
+  let p = m[1].replace(/\\'/g, "'");
+  const a = Number(m[2]);
+  let c = Number(m[3]);
+  const k = m[4].replace(/\\'/g, "'").split('|');
+  const dict = {};
+  const rev = (n) => {
+    let s = '';
+    let x = n;
+    do { s = '0123456789abcdefghijklmnopqrstuvwxyz'[x % a] + s; x = Math.floor(x / a); } while (x > 0);
+    return s;
+  };
+  while (c--) {
+    const key = rev(c);
+    dict[key] = k[c] || key;
+  }
+  const keys = Object.keys(dict).sort((x, y) => y.length - x.length);
+  for (const key of keys) {
+    p = p.replace(new RegExp('\\b' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'g'), dict[key]);
+  }
+  return p;
+}
+function extractStream(html) {
+  let m = html.match(/https:\/\/[a-z0-9.\-]*surrit[^"'\s]*\.m3u8/);
+  if (m) return m[0];
+  const unpacked = unpackPacked(html);
+  if (unpacked) {
+    m = unpacked.match(/https:\/\/[a-z0-9.\-]*surrit[^"'\s\\]*\.m3u8/);
+    if (m) return m[0];
+    m = unpacked.match(/https:[^'"]*playlist\.m3u8/);
+    if (m) return m[0];
+  }
+  return null;
+}
+function detailSlug(v) {
+  if (v.source_url) {
+    const m = v.source_url.match(/\/([a-z0-9]+-\d+)-chinese-subtitle/i);
+    if (m) return m[1];
+  }
+  return String(v.code || '').replace(/-CHINESE-SUBTITLE$/i, '').toLowerCase();
+}
+// kind: 'loading' | 'error' | 'ok'. The overlay is hidden the moment
+// playback really starts (see the 'playing'/'loadeddata' listeners below);
+// it must never stay visible over a playing video.
+function showStreamState(kind, msg) {
+  if (kind === 'ok') { noStream.hidden = true; retryStreamBtn.hidden = true; return; }
+  noStreamText.textContent = msg;
+  noStream.hidden = false;
+  retryStreamBtn.hidden = kind !== 'error';
+}
+function attachStream(url, v) {
   const resume = progressMap[v.code] || 0;
   const start = () => {
     if (resume > 10 && video.duration && resume < video.duration - 20) video.currentTime = resume;
-    video.play().catch(() => {});
+    const p = video.play();
+    if (p && p.catch) p.catch(() => { /* autoplay blocked: user taps play */ });
   };
   if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = v.stream_url;
+    video.src = url;
     video.addEventListener('loadedmetadata', start, { once: true });
   } else {
     ensureHls().then((ok) => {
       if (current !== v) return; // player already closed / switched video
       if (ok && window.Hls && Hls.isSupported()) {
         hls = new Hls({ maxBufferLength: 30 });
-        hls.loadSource(v.stream_url);
+        hls.loadSource(url);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, start);
         hls.on(Hls.Events.ERROR, (_, data) => {
-          if (data.fatal) { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; noStream.hidden = false; }
+          if (data.fatal) showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
         });
-      } else { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; noStream.hidden = false; }
+      } else showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
     });
   }
 }
+async function resolveStream(v) {
+  showStreamState('loading', '正在取得播放來源…');
+  // 1) Stored URL, verified live.
+  if (v.stream_url) {
+    try {
+      const r = await fetchWithTimeout(v.stream_url, 8000);
+      const txt = await r.text();
+      if (current !== v) return;
+      if (r.ok && txt.includes('#EXTM3U')) { attachStream(v.stream_url, v); return; }
+    } catch (e) { /* fall through to live re-fetch */ }
+    if (current !== v) return;
+  }
+  // 2) Live re-fetch from the detail page.
+  try {
+    const r = await fetchWithTimeout(`https://missav.living/${detailSlug(v)}-chinese-subtitle`, 12000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const html = await r.text();
+    const url = extractStream(html);
+    if (current !== v) return;
+    if (url) { v.stream_url = url; attachStream(url, v); return; }
+  } catch (e) { /* fall through to the error state */ }
+  if (current !== v) return;
+  showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
+}
+retryStreamBtn.addEventListener('click', (e) => { e.stopPropagation(); if (current) resolveStream(current); });
+// The overlay must disappear the moment playback really starts — this is
+// what the old code never did, so a playing video could sit forever behind
+// the opaque "正在取得播放來源…" text.
+video.addEventListener('playing', () => showStreamState('ok'));
+video.addEventListener('loadeddata', () => showStreamState('ok'));
+video.addEventListener('error', () => {
+  // Ignore the empty-source error from loadStream's reset (no currentSrc yet).
+  if (current && video.error && video.currentSrc) showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
+});
 
 function closePlayer() {
   if (hls) { hls.destroy(); hls = null; }
