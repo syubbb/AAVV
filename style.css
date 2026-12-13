@@ -52,7 +52,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .chip { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .more-chip { color: var(--gold); }
-.collapse-filter { width: 100%; margin-top: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px; font-size: 14px; cursor: pointer; }
+/* The collapse button is sticky to the BOTTOM of the scrolling filter
+   panel: it stays visible the whole time the panel is open, so you
+   never have to scroll to the bottom of a 55vh panel to find it. */
+.collapse-filter { position: sticky; bottom: 0; z-index: 2; width: 100%; margin-top: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-top: 1px solid var(--border); border-radius: var(--radius); padding: 11px; font-size: 14px; cursor: pointer; box-shadow: 0 -8px 12px rgba(11,11,15,.9); }
 
 /* Fixed bottom pagination bar: pinned to the viewport bottom, always
    visible while scrolling the list. Only this bar is fixed — the
@@ -166,8 +169,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .quick-jumps button { background: rgba(255,255,255,.1); color: #fff; border: 0; border-radius: 999px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 
 /* Player meta */
-.meta { margin-top: 16px; }
-.meta h2 { font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0 0 10px; color: #fff; }
+.meta { margin-top: 16px; }.meta h2 { font-size: 18px; font-weight: 500; line-height: 1.5; margin: 0 0 10px; color: #fff; }
 .meta dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 12px; font-size: 14px; }
 .meta dt { color: rgba(255,255,255,.5); }
 .meta dd { margin: 0; color: rgba(255,255,255,.85); }
@@ -177,3 +179,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .meta-actions { margin-top: 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .meta-actions .btn { background: rgba(255,255,255,.1); color: #fff; }
 .meta-actions a { color: rgba(255,255,255,.6); text-decoration: underline; font-size: 14px; }
+
+/* Back/forward swipe hint: small toast above the bottom page bar,
+   shown only when a left swipe has no next remembered action. */
+.nav-toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 70; background: rgba(0,0,0,.8); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; white-space: nowrap; pointer-events: none; }
+.nav-toast[hidden] { display: none; }

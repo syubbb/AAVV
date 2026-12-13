@@ -275,10 +275,52 @@ function buildFacets() {
 }
 
 // ---------- Player ----------
-function openVideo(code) {
+// iPhone Control Center / Now Playing shows the page title (or the
+// Media Session title) on its media card. While a video is playing
+// it must read "正在播放影片..." — never "成人中文影片".
+function setMediaTitle(playing) {
+  try {
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = playing ? new MediaMetadata({ title: '正在播放影片...' }) : null;
+    }
+  } catch (e) { /* older browsers: no Media Session */ }
+  document.title = playing ? '正在播放影片...' : '成人中文影片';
+}
+// Every video opened is one step in the browser history, exactly like
+// opening a new page: opening pushes a state, a right swipe / ← 返回 /
+// Esc goes one step BACK (history.back), a left swipe goes one step
+// FORWARD (history.forward). Swiping never changes to the next or
+// previous video in the list — that was the old behaviour Jing
+// corrected on 2026-12-13. Going back to a video you left re-opens it
+// and resumes where you left off (progress + detail scroll are saved
+// on every exit); going back past the first video returns to the list
+// at the scroll position you left it.
+let histStack = [{ kind: 'list', hid: 0 }];
+let histIndex = 0;
+let hidCounter = 0;
+let listScrollY = 0;
+const overlayScrollMap = {};
+let navToastTimer = null;
+function showNavToast(msg) {
+  const t = $('navToast');
+  if (!t) return;
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(navToastTimer);
+  navToastTimer = setTimeout(() => { t.hidden = true; }, 1200);
+}
+// Save the video time AND the detail-page scroll position, so coming
+// back (back or forward) resumes in place instead of starting over.
+function saveViewPosition() {
+  saveCurrentProgress();
+  if (current) overlayScrollMap[current.code] = overlay.scrollTop;
+}
+function openVideo(code, opts = {}) {
   const v = videos.find((x) => x.code === code);
   if (!v) return;
   current = v;
+  if (!opts.fromHistory) listScrollY = window.scrollY;
+  setMediaTitle(true);
   $('pCode').textContent = displayCode(v);
   $('pDur').textContent = v.duration_sec ? fmtDur(v.duration_sec) : '';
   $('pTitleZh').textContent = titleOf(v);
@@ -295,9 +337,9 @@ function openVideo(code) {
   ];
   $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
   $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕').map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
-  $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closePlayer(); filters.genres = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
+  $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closeToList(); filters.genres = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
   $('pMeta').querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
-    closePlayer();
+    closeToList();
     const f = b.dataset.f, val = b.dataset.v;
     if (f === 'actress') filters.actress = val;
     if (f === 'maker') filters.maker = val;
@@ -313,6 +355,16 @@ function openVideo(code) {
   videoWrap.style.aspectRatio = '16 / 9';
   overlay.hidden = false;
   document.body.style.overflow = 'hidden';
+  overlay.scrollTop = overlayScrollMap[v.code] || 0; // back to where you were in the details
+  if (!opts.fromHistory) {
+    try {
+      const hid = ++hidCounter;
+      history.pushState({ aavv: 'player', code: v.code, hid }, '');
+      histStack = histStack.slice(0, histIndex + 1);
+      histStack.push({ kind: 'player', code: v.code, hid });
+      histIndex = histStack.length - 1;
+    } catch (e) { /* history unavailable (sandboxed iframe): the player still works */ }
+  }
   setSeekUI(0);
   timeLabel.textContent = '0:00:00 / 0:00:00';
   showControls(); // controls start visible when a video opens
@@ -473,14 +525,61 @@ video.addEventListener('error', () => {
   if (current && video.error && video.currentSrc) showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
 });
 
-function closePlayer() {
-  saveCurrentProgress();
+// Hide the player UI without touching history. Restores the list
+// scroll position saved when the video was opened.
+function closePlayerUI() {
+  if (!current && overlay.hidden) return;
+  saveViewPosition();
   if (hls) { hls.destroy(); hls = null; }
   video.pause(); video.removeAttribute('src'); video.load();
   overlay.hidden = true;
   document.body.style.overflow = '';
   current = null;
+  setMediaTitle(false);
+  window.scrollTo(0, listScrollY);
 }
+// "Back one action": in the player this is ← 返回 / right swipe / Esc /
+// tapping the overlay background. It steps back in the real browser
+// history, so the previous step may be the list — or a video you were
+// watching before this one, which then re-opens and resumes.
+function goBack() {
+  if (histIndex > 0) { try { history.back(); return; } catch (e) { /* fall through */ } }
+  closePlayerUI();
+}
+// "Forward one action": a left swipe. A no-op with a hint when there
+// is no next remembered action.
+function goForward() {
+  if (histIndex < histStack.length - 1) { try { history.forward(); return; } catch (e) { /* fall through */ } }
+  showNavToast('沒有下一個動作');
+}
+// Close the player to go to a filtered list (genre chip / meta link):
+// hide the UI and turn the current history entry into a list entry,
+// so the browser Back button will not re-open this video.
+function closeToList() {
+  const hid = histStack[histIndex] ? histStack[histIndex].hid : 0;
+  closePlayerUI();
+  try { history.replaceState({ aavv: 'list', hid }, ''); } catch (e) { /* ignore */ }
+  if (histStack[histIndex]) histStack[histIndex] = { kind: 'list', hid };
+}
+// The browser Back / Forward buttons (and the swipes above, which call
+// history.back/forward) land here. Keep our own index in sync with the
+// real history stack and render the step we landed on.
+window.addEventListener('popstate', (e) => {
+  const st = e.state;
+  if (st && st.aavv === 'player' && st.code) {
+    let idx = histStack.findIndex((h) => h.hid === st.hid);
+    if (idx < 0) { histStack.push({ kind: 'player', code: st.code, hid: st.hid }); idx = histStack.length - 1; }
+    histIndex = idx;
+    saveViewPosition(); // save the video we are leaving before switching
+    openVideo(st.code, { fromHistory: true });
+  } else {
+    if (st && st.hid != null) {
+      const idx = histStack.findIndex((h) => h.hid === st.hid);
+      if (idx >= 0) histIndex = idx;
+    } else histIndex = 0;
+    closePlayerUI();
+  }
+});
 
 // Save where you are right now, so swiping away (or closing) and coming
 // back resumes instead of starting over.
@@ -492,21 +591,16 @@ function saveCurrentProgress() {
   }
 }
 
-// ---------- Swipe to next / previous video ----------
-// In the player, swipe left = next video, swipe right = previous video,
-// following the current list order (filtered). Vertical swipes scroll the
-// details and do nothing. The position you leave is saved immediately
-// (saveCurrentProgress), so swiping back resumes where you left off.
-function navVideo(dir) {
-  if (!current || !filtered.length) return;
-  const idx = filtered.findIndex((x) => x.code === current.code);
-  if (idx < 0) return;
-  const next = filtered[(idx + dir + filtered.length) % filtered.length];
-  if (!next || next.code === current.code) return;
-  saveCurrentProgress();
-  openVideo(next.code);
-  overlay.scrollTop = 0;
-}
+// ---------- Swipe: back / forward, never next / previous video ----------
+// In the player (the detail page), a RIGHT swipe goes back one
+// remembered action (history.back — usually back to the list) and a
+// LEFT swipe goes forward one remembered action (history.forward —
+// re-opening a video you just went back from, resumed in place).
+// Swiping never switches to the next/previous video in the list.
+// A vertical swipe scrolls the details and does nothing: it only
+// counts when the horizontal move is >= 60px and clearly dominant.
+// The list itself supports the same two swipes, so after swiping back
+// to the list you can swipe left to go forward into the video again.
 let swipeStart = null;
 function swipeTargetOk(t) { return !!t.closest && !t.closest('.timebar, input, select, textarea'); }
 overlay.addEventListener('pointerdown', (e) => {
@@ -520,10 +614,26 @@ overlay.addEventListener('pointerup', (e) => {
   swipeStart = null;
   if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) {
     suppressClickUntil = Date.now() + 400; // don't let the trailing tap pause/seek
-    navVideo(dx < 0 ? 1 : -1);
+    if (dx < 0) goForward(); else goBack();
   }
 });
 overlay.addEventListener('pointercancel', () => { swipeStart = null; });
+let listSwipeStart = null;
+grid.addEventListener('pointerdown', (e) => {
+  if (!overlay.hidden || !previewOverlay.hidden) return;
+  listSwipeStart = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
+});
+grid.addEventListener('pointerup', (e) => {
+  if (!listSwipeStart || e.pointerId !== listSwipeStart.id) { listSwipeStart = null; return; }
+  const dx = e.clientX - listSwipeStart.x, dy = e.clientY - listSwipeStart.y;
+  const dt = Date.now() - listSwipeStart.t;
+  listSwipeStart = null;
+  if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) {
+    suppressClickUntil = Date.now() + 400; // don't let the trailing tap open a card
+    if (dx < 0) goForward(); else goBack();
+  }
+});
+grid.addEventListener('pointercancel', () => { listSwipeStart = null; });
 
 function setPlayIcon(playing) {
   playIcon.style.display = playing ? 'none' : '';
@@ -537,11 +647,10 @@ function flashSeek(side, delta) {
   const st = flashState[side];
   st.sec += delta;
   const el = side === 'back' ? flashBack : flashFwd;
-  const arrow = side === 'back'
-    ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>'
-    : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
   const n = st.sec;
-  el.innerHTML = arrow + `<span>${n > 0 ? '+' : ''}${n} 秒</span>`;
+  // Text only ("+10 秒" / "-10 秒", accumulating on repeat taps):
+  // no circular-arrow icon in front of it.
+  el.textContent = `${n > 0 ? '+' : ''}${n} 秒`;
   el.hidden = false;
   clearTimeout(st.t);
   st.t = setTimeout(() => { el.hidden = true; st.sec = 0; }, 650);
@@ -581,9 +690,11 @@ function setSeekUI(ratio) {
 
 video.addEventListener('play', () => {
   setPlayIcon(true); pokeControls();
+  try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ }
   if (current && !watchedSet.has(current.code)) { watchedSet.add(current.code); saveWatched(); updateWatchedBtn(); renderCounts(); }
 });
-video.addEventListener('pause', () => { setPlayIcon(false); pokeControls(); });
+video.addEventListener('pause', () => { setPlayIcon(false); pokeControls();
+  try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } });
 video.addEventListener('loadedmetadata', () => {
   if (video.videoWidth && video.videoHeight) videoWrap.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
   timeLabel.textContent = `${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
@@ -622,15 +733,15 @@ $('fsBtn').addEventListener('click', (e) => {
   if (document.fullscreenElement) document.exitFullscreen();
   else videoWrap.requestFullscreen?.() || video.webkitEnterFullscreen?.();
 });
-$('backBtn').addEventListener('click', closePlayer);
+$('backBtn').addEventListener('click', goBack);
 // Tap outside the video frame (progress bar, meta text, anywhere else in
 // the overlay) hides the controls immediately; tap the video again to
 // bring them back. Tapping the overlay background itself still closes.
 overlay.addEventListener('click', (e) => {
-  if (e.target === overlay) { closePlayer(); return; }
+  if (e.target === overlay) { goBack(); return; }
   if (!videoWrap.contains(e.target)) hideControls();
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) closePlayer(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) goBack(); });
 
 // Custom draggable progress bar: drag previews, release commits.
 function trackRatio(e) {
@@ -730,6 +841,7 @@ async function openPreview(code) {
   suppressClickUntil = Date.now() + 600;
   previewLabel.textContent = `${displayCode(v)} · 精彩預覽`;
   previewHint.textContent = '預覽中，放開停止';
+  setMediaTitle(true); // the preview is also playback: same media title
   previewVideo.muted = true;
   previewVideo.loop = true;
   previewOverlay.hidden = false;
@@ -761,6 +873,7 @@ function closePreview() {
   if (previewOverlay.hidden) return;
   previewOverlay.hidden = true;
   document.body.style.overflow = '';
+  setMediaTitle(false);
   suppressClickUntil = Date.now() + 400;
   previewVideo.pause();
   previewVideo.removeAttribute('src');
