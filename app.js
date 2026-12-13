@@ -189,11 +189,24 @@ function cardHTML(v) {
 }
 
 function renderGrid(reset) {
-  if (reset) closeAllPreviews(false); // re-render wipes the cards: stop any in-place preview first
-  if (reset) grid.innerHTML = '';
+  // A reset re-renders the whole list (filter / search / section change,
+  // or a catalog shard arriving late). Previews are NOT stopped by it:
+  // detach them first so they keep playing across the wipe, then
+  // re-attach the ones still on screen and close only the ones whose
+  // cards did not survive the new list (filtered out / other section).
+  // Killing every preview on every shard arrival was the old bug: tap
+  // a cover while the catalog was still loading and the preview died
+  // a second later when the next shard landed.
+  if (reset) { detachPreviews(); grid.innerHTML = ''; }
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
   shown += slice.length;
+  if (reset) {
+    [...previews.keys()].forEach((code) => {
+      if (!grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`)) closePreview(code, false);
+    });
+    reattachPreviews();
+  }
   emptyState.hidden = filtered.length > 0;
   moreBtn.textContent = `載入更多（已顯示 ${shown} / ${filtered.length}）`;
   moreBtn.style.display = shown < filtered.length ? '' : 'none';
@@ -239,9 +252,33 @@ function gotoPage(p) {
   if (!total) return;
   p = Math.min(total, Math.max(1, p));
   const target = Math.min(p * PAGE_SIZE, filtered.length);
-  grid.innerHTML = '';
-  shown = 0;
-  while (shown < target) renderGrid(false);
+  // Pages are cumulative (page N = first N x 24 shown), so a switch
+  // never needs a full re-render:
+  // - Forward (next page): just append the missing cards. Cards already
+  //   on screen — and any preview playing in them — are not touched.
+  // - Back (previous page): drop the cards past the target page from
+  //   the end. Previews are detached first so a preview on a dropped
+  //   card keeps playing detached, and re-attached when its page
+  //   returns; previews on cards that stay are never touched.
+  // Only if the DOM and the count disagree (should not happen) fall
+  // back to the old wipe-and-rebuild, still preserving previews.
+  if (target > shown) {
+    while (shown < target) renderGrid(false);
+    // A preview detached by an earlier trip to a smaller page re-attaches
+    // here when its card comes back into the list.
+    reattachPreviews();
+  } else if (target < shown) {
+    detachPreviews();
+    if (grid.children.length === shown) {
+      while (grid.children.length > target) grid.removeChild(grid.lastChild);
+      shown = target;
+    } else {
+      grid.innerHTML = '';
+      shown = 0;
+      while (shown < target) renderGrid(false);
+    }
+    reattachPreviews();
+  }
   renderPager();
   // Jump to the first card of the target page, NOT the very top: pages
   // are cumulative (page N = first N x 24 shown), so page N's first card
@@ -1114,13 +1151,20 @@ $('watchedBtn').addEventListener('click', () => {
 
 // ---------- Tap-to-preview: tap a cover once, it plays in place ----------
 // Like MissAV's list: a single tap on a card cover turns the cover itself
-// into a muted looping highlight clip (from ~45% of the video), right
-// where the card is — no full-screen overlay, no long press. Tap the
-// playing preview again (or tap the card body) to open the full player.
-// Tapping empty space stops all previews; tapping ANOTHER card starts a
-// preview there too — previews are independent, several can play at once.
-// The old long-press flow (500ms hold + full-screen overlay) is gone.
+// into a muted looping highlight clip, right where the card is — no
+// full-screen overlay, no long press. Tap the playing preview again (or
+// tap the card body) to open the full player. Tapping empty space stops
+// all previews; tapping ANOTHER card starts a preview there too —
+// previews are independent, several can play at once. The old
+// long-press flow (500ms hold + full-screen overlay) is gone.
 // No on-card label: a preview just plays, nothing pops up over it.
+//
+// The clip is SHORT: only PREVIEW_SECONDS of the highlight, looped in
+// place (see the timeupdate handler in openPreview). A 2-hour film is
+// ~1,800 four-second segments; the old preview looped from 45% to the
+// end of the film, so a tap kept downloading the film for as long as
+// the card stayed open. Now the player only ever fetches the ~2
+// segments inside the 6s window, and nothing past it.
 //
 // Speed: on pointerdown we prefetch the stream resolution and preload
 // hls.js, so the tap's click usually finds the playlist already
@@ -1131,7 +1175,12 @@ $('watchedBtn').addEventListener('click', () => {
 // are already at ~45%, and native HLS seeks on loadedmetadata — the
 // player never wastes time buffering from 0 first. hls.js itself is
 // warmed up in the background after page load (see the bottom of this
-// file), so a tap never waits on the CDN script either.
+// file), so a tap never waits on the CDN script either. For previews
+// hls.js also starts at the lowest rendition (startLevel 0 — a card
+// thumb is ~270px wide, 360p is plenty) and buffers at most the clip
+// length, so the first frame only needs one small ~200KB segment
+// instead of waiting behind megabytes of higher-rendition buffering.
+const PREVIEW_SECONDS = 6; // preview clip length, looped in place
 const previews = new Map(); // code -> { card, thumb, thumbHTML, video, hls, attachedUrl }
 let previewPrefetch = null, suppressClickUntil = 0;
 function previewActive() { return previews.size > 0; }
@@ -1179,7 +1228,10 @@ function prefetchPreview(code) {
 function makePreviewVideo(v) {
   const el = document.createElement('video');
   el.muted = true;
-  el.loop = true;
+  // No native loop: the clip loops by seeking back to the highlight
+  // start inside the short window (see openPreview). loop=true would
+  // loop the whole remainder of the film, not the 6s clip.
+  el.loop = false;
   el.playsInline = true;
   el.preload = 'auto';
   el.title = '目前播放影片中...';
@@ -1199,6 +1251,11 @@ async function openPreview(code) {
   // waiting for metadata to know where 45% is.
   const total = v.duration_sec || 0;
   const highlight = total ? Math.min(total * 0.45, Math.max(0, total - 20)) : 0;
+  // Short clip window: [highlight, clipEnd]. For a film shorter than
+  // the window the clip is just the remainder (clipEnd never passes
+  // the end); a window under 2s is not looped at all.
+  const clipEnd = highlight ? Math.min(highlight + PREVIEW_SECONDS, total) : 0;
+  const clipLoops = clipEnd - highlight >= 2;
   const thumb = card.querySelector('.thumb');
   const entry = {
     card, thumb, thumbHTML: thumb.innerHTML,
@@ -1231,6 +1288,25 @@ async function openPreview(code) {
     const p = previewVideo.play();
     if (p && p.catch) p.catch(() => { /* tap the preview again to retry */ });
   };
+  // Short-clip loop: as soon as playback reaches the end of the 6s
+  // window, seek straight back to the highlight start. The seek stays
+  // inside the ~2 already-buffered segments, so it is instant and
+  // fetches nothing new; playback never runs past the window, so the
+  // player never downloads the rest of the film. The 0.1s lead
+  // compensates for timeupdate firing only ~4x/s.
+  if (clipLoops) {
+    previewVideo.addEventListener('timeupdate', () => {
+      if (!previews.has(code)) return;
+      if (previewVideo.currentTime >= clipEnd - 0.1) previewVideo.currentTime = highlight;
+    });
+    // Safety net: if 'ended' fires first (clipEnd == duration), loop
+    // the same way instead of stopping on the last frame.
+    previewVideo.addEventListener('ended', () => {
+      if (!previews.has(code)) return;
+      previewVideo.currentTime = highlight;
+      startPlayback();
+    });
+  }
   // Native HLS (Safari): seek as soon as metadata lands, before the
   // first frame — never buffer from 0 and never wait for 'playing'.
   // 'playing' stays as a fallback in case metadata already fired.
@@ -1268,7 +1344,14 @@ async function openPreview(code) {
           if (entry.hls) { entry.hls.destroy(); entry.hls = null; }
           // startPosition: the FIRST segments fetched are already at the
           // ~45% highlight — nothing is buffered from 0 and discarded.
-          entry.hls = new Hls({ maxBufferLength: 30, startPosition: highlight > 0 ? highlight : -1 });
+          // startPosition: the FIRST segments fetched are already at the
+          // ~45% highlight — nothing is buffered from 0 and discarded.
+          // The buffer caps are the short clip itself: at most ~8s
+          // forward (the 6s window + one segment) and ~10s back, so a
+          // preview fetches ~2 segments total and never the rest of the
+          // film; startLevel 0 puts the first frame on the small 360p
+          // segment instead of waiting for a 1080p one.
+          entry.hls = new Hls({ maxBufferLength: PREVIEW_SECONDS + 2, maxMaxBufferLength: PREVIEW_SECONDS + 4, backBufferLength: PREVIEW_SECONDS + 4, startLevel: 0, startPosition: highlight > 0 ? highlight : -1 });
           entry.hls.loadSource(url);
           entry.hls.attachMedia(previewVideo);
           entry.hls.on(Hls.Events.MANIFEST_PARSED, startPlayback);
@@ -1304,14 +1387,63 @@ function closePreview(code, suppress = true) {
   if (suppress) suppressClickUntil = Date.now() + 400;
   if (entry.video) entry.video.pause();
   if (entry.hls) { entry.hls.destroy(); entry.hls = null; }
-  if (entry.thumb) entry.thumb.innerHTML = entry.thumbHTML;
-  entry.card.classList.remove('previewing');
+  // Restore the cover on the thumb that ACTUALLY holds the video right
+  // now. After a page switch the card is a fresh element (the entry's
+  // saved thumb is the old, detached one), so restoring the saved thumb
+  // would leave the live card showing a paused frame instead of its
+  // cover. The video's live parent is the thumb to restore; fall back
+  // to the saved thumb only if it is still in the document.
+  const liveParent = entry.video && entry.video.parentNode;
+  if (liveParent && liveParent.classList && liveParent.classList.contains('thumb')) {
+    liveParent.innerHTML = entry.thumbHTML;
+  } else if (entry.thumb && entry.thumb.isConnected) {
+    entry.thumb.innerHTML = entry.thumbHTML;
+  }
+  if (entry.card) entry.card.classList.remove('previewing');
   if (!previews.size) setMediaTitle(false);
 }
 // Close every in-place preview (re-render wipes the cards, opening the
 // full player must never leave a sticky preview behind).
 function closeAllPreviews(suppress = true) {
   [...previews.keys()].forEach((code) => closePreview(code, suppress));
+}
+// ---------- Previews survive page switches ----------
+// A preview is a live <video> element with its stream attached. Taking
+// it out of the document does NOT pause it, so a page switch detaches
+// each preview video (playback + buffering continue untouched) and
+// re-attaches the SAME element into the card's fresh thumb afterwards:
+// no re-fetch, no re-buffer, no restart — the clip just keeps playing.
+// A preview whose card is not on the new page stays detached and
+// playing (muted), and re-attaches the moment its page comes back.
+// A list reset (filter / search / section change, or a late catalog
+// shard) goes through renderGrid, which uses the same detach /
+// re-attach: previews whose cards survive the new list keep playing,
+// only previews whose cards are gone (filtered out, other section)
+// are closed.
+function detachPreviews() {
+  previews.forEach((entry) => {
+    if (entry.video && entry.video.parentNode) entry.video.parentNode.removeChild(entry.video);
+  });
+}
+function reattachPreviews() {
+  previews.forEach((entry, code) => {
+    const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`);
+    if (!card) return; // card not on this page: keep playing detached
+    const thumb = card.querySelector('.thumb');
+    if (!thumb || thumb.contains(entry.video)) return;
+    thumb.innerHTML = '';
+    thumb.appendChild(entry.video);
+    entry.card = card; entry.thumb = thumb;
+    card.classList.add('previewing');
+    // A preview that was still loading (no data yet) when it was
+    // detached can come back paused: the pause-resume handler only
+    // fires on a pause event while currentTime > 0, which never
+    // happened for it. Resume explicitly — muted, so it always plays.
+    if (entry.video.paused) {
+      const p = entry.video.play();
+      if (p && p.catch) p.catch(() => { /* tap the preview again to retry */ });
+    }
+  });
 }
 // Prefetch on pointerdown so the stream is usually verified by tap time.
 // Hover prefetches too (desktop): by the time the mouse reaches a cover
@@ -1330,9 +1462,16 @@ grid.addEventListener('pointerover', (e) => {
 // the covers. Taps on cards are left alone: the grid click handler
 // decides (second tap → full player, first tap on a cover → a new
 // preview alongside the ones already playing).
+// "Empty space" is ONLY the blank list area — NOT the page controls:
+// tapping 下一頁 / 上一頁 / a page number / 跳轉 / 載入更多 / the
+// search and filter bar is operating the list, not dismissing a
+// preview. The old handler treated every non-card tap as empty space,
+// so a real tap on 下一頁 fired pointerdown → closeAllPreviews BEFORE
+// the click even reached the pager — that, not the re-render, was why
+// previews always stopped on a page switch.
 document.addEventListener('pointerdown', (e) => {
   if (!previewActive()) return;
-  if (e.target.closest('.card')) return;
+  if (e.target.closest('.card, #pageBar, .pager, .topbar')) return;
   closeAllPreviews(true);
 });
 // Block the system long-press menu on covers so it never appears.
