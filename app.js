@@ -319,14 +319,25 @@ function buildFacets() {
 // ---------- Player ----------
 // iPhone Control Center / Now Playing shows the page title (or the
 // Media Session title) on its media card. While a video is playing
-// it must read "正在播放影片..." — never "成人中文影片".
+// it must read "目前播放影片中..." — never "成人中文影片".
+// Why the last round did not take effect on Jing's phone: the metadata
+// was only set once in openVideo()/openPreview(), BEFORE the stream
+// had loaded and playback had started. iOS Safari rebuilds the Now
+// Playing info when playback actually starts and falls back to
+// document.title — and the static <title> in index.html was still
+// "成人中文影片". So (1) the static <title> is now the same text,
+// (2) title/artist/album are all filled in, and (3) every 'play' /
+// 'playing' event re-applies the metadata, on both the main player
+// and the long-press preview. The version query (?v=...) is bumped
+// too, so a cached app.js cannot survive.
+const NOW_PLAYING_TITLE = '目前播放影片中...';
 function setMediaTitle(playing) {
   try {
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = playing ? new MediaMetadata({ title: '正在播放影片...' }) : null;
+      navigator.mediaSession.metadata = playing ? new MediaMetadata({ title: NOW_PLAYING_TITLE, artist: NOW_PLAYING_TITLE, album: NOW_PLAYING_TITLE }) : null;
     }
   } catch (e) { /* older browsers: no Media Session */ }
-  document.title = playing ? '正在播放影片...' : siteTitle();
+  document.title = playing ? NOW_PLAYING_TITLE : siteTitle();
 }
 // Every video opened is one step in the browser history, exactly like
 // opening a new page: opening pushes a state, a right swipe / ← 返回 /
@@ -742,9 +753,13 @@ function setSeekUI(ratio) {
 
 video.addEventListener('play', () => {
   setPlayIcon(true); pokeControls();
+  // Re-apply on every play: iOS rebuilds Now Playing when playback
+  // starts and can drop metadata that was set before play began.
+  if (current) setMediaTitle(true);
   try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing'; } catch (e) { /* ignore */ }
   if (current && !watchedSet.has(current.code)) { watchedSet.add(current.code); saveWatched(); updateWatchedBtn(); renderCounts(); }
 });
+video.addEventListener('playing', () => { if (current) setMediaTitle(true); });
 video.addEventListener('pause', () => { setPlayIcon(false); pokeControls();
   try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } });
 video.addEventListener('loadedmetadata', () => {
@@ -984,6 +999,9 @@ async function openPreview(code) {
     previewHint.textContent = '預覽中，點其他地方取消';
     seekToHighlight();
   }, { once: true });
+  // Preview re-applies the media title on every (re)start too: the
+  // once-only handler above does not cover resume-after-pause.
+  previewVideo.addEventListener('playing', () => { if (!previewOverlay.hidden) setMediaTitle(true); });
   // If the video pauses again after the seek (buffering), resume it.
   previewVideo.addEventListener('pause', () => {
     if (!previewOverlay.hidden && previewVideo.currentTime > 0) startPlayback();

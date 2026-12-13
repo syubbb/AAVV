@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>成人中文影片</title>
-<link rel="stylesheet" href="style.css?v=20261213k">
+<title>目前播放影片中...</title>
+<link rel="stylesheet" href="style.css?v=20261213m">
 </head>
 <body>
 <header class="topbar">
@@ -88,7 +88,7 @@
       <span id="pDur" class="player-dur"></span>
     </div>
     <div class="video-wrap" id="videoWrap">
-      <video id="video" playsinline preload="metadata"></video>
+      <video id="video" playsinline preload="metadata" title="目前播放影片中..."></video>
       <button id="fsBtn" class="icon-btn fs" type="button" aria-label="全螢幕" title="全螢幕">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
       </button>
@@ -160,13 +160,13 @@
 <!-- Long-press highlight preview (opened by holding a card cover) -->
 <div id="previewOverlay" class="preview-overlay" hidden>
   <div class="preview-box">
-    <video id="previewVideo" playsinline muted loop></video>
+    <video id="previewVideo" playsinline muted loop title="目前播放影片中..."></video>
     <div id="previewLabel" class="preview-label"></div>
     <div id="previewHint" class="preview-hint">預覽中，點其他地方取消</div>
   </div>
 </div>
 
-<script src="app.js?v=20261213k"></script>
+<script src="app.js?v=20261213m"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>
