@@ -36,8 +36,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .btn.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
 .btn.small { padding: 6px 10px; }
 
-/* Filter panel (expandable, inside header, max-h 55vh scrollable) */
-.filter-panel { max-width: 1152px; margin: 0 auto; padding: 12px; max-height: 55vh; overflow-y: auto; border-top: 1px solid var(--border); }
+/* Filter panel (expandable, inside header, max-h 55vh scrollable).
+   Solid background: nothing behind the panel (list, page) shows through. */
+.filter-panel { max-width: 1152px; margin: 0 auto; padding: 12px; max-height: 55vh; overflow-y: auto; border-top: 1px solid var(--border); background: #0b0b0f; }
 .filter-panel[hidden] { display: none; }
 .filter-row-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .filter-group-label { font-size: 13px; color: var(--dim); }
@@ -52,10 +53,16 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .chip { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .more-chip { color: var(--gold); }
-/* The collapse button is sticky to the BOTTOM of the scrolling filter
-   panel: it stays visible the whole time the panel is open, so you
-   never have to scroll to the bottom of a 55vh panel to find it. */
-.collapse-filter { position: sticky; bottom: 0; z-index: 2; width: 100%; margin-top: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-top: 1px solid var(--border); border-radius: var(--radius); padding: 11px; font-size: 14px; cursor: pointer; box-shadow: 0 -8px 12px rgba(11,11,15,.9); }
+/* The collapse button lives in its OWN independent frame below the
+   scrolling filter panel — a separate solid bar, not a button floating
+   inside the panel. Opaque background (#17171c, no alpha, no blur),
+   so nothing behind it (chips, list) can be seen through it. The bar
+   sits outside the scrollable panel, inside the sticky header, so it
+   is always visible while the panel is open. */
+.filter-footer { background: #17171c; border-top: 1px solid var(--border); }
+.filter-footer[hidden] { display: none; }
+.filter-footer-inner { max-width: 1152px; margin: 0 auto; padding: 10px 12px; }
+.collapse-filter { width: 100%; background: #1f1f26; color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px; font-size: 14px; cursor: pointer; }
 
 /* Fixed bottom pagination bar: pinned to the viewport bottom, always
    visible while scrolling the list. Only this bar is fixed — the

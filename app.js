@@ -21,7 +21,7 @@ let manifestUpdated = null;
 
 const $ = (id) => document.getElementById(id);
 const grid = $('grid'), searchInput = $('searchInput'), clearSearchBtn = $('clearSearchBtn'), filterBtn = $('filterBtn'),
-  filterPanel = $('filterPanel'), genreChips = $('genreChips'),
+  filterPanel = $('filterPanel'), filterFooter = $('filterFooter'), genreChips = $('genreChips'),
   makerChips = $('makerChips'), directorChips = $('directorChips'),
   labelChips = $('labelChips'), actressChips = $('actressChips'),
   sortSelect = $('sortSelect'), activeFilters = $('activeFilters'),
@@ -916,8 +916,8 @@ searchInput.addEventListener('input', () => { filters.q = searchInput.value; syn
 clearSearchBtn.addEventListener('click', () => {
   searchInput.value = ''; filters.q = ''; syncClearSearchBtn(); applyFilters(); searchInput.focus();
 });
-filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; });
-$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; });
+filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; filterFooter.hidden = filterPanel.hidden; });
+$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; filterFooter.hidden = true; });
 document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.watched = b.dataset.v; syncPanel(); applyFilters(); }));
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });

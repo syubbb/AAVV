@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>成人中文影片</title>
-<link rel="stylesheet" href="style.css?v=20261213h">
+<link rel="stylesheet" href="style.css?v=20261213i">
 </head>
 <body>
 <header class="topbar">
@@ -44,7 +44,13 @@
     <div class="filter-group"><h3>導演</h3><div id="directorChips" class="chips"></div></div>
     <div class="filter-group"><h3>標籤</h3><div id="labelChips" class="chips"></div></div>
     <div class="filter-group"><h3>熱門女優</h3><div id="actressChips" class="chips"></div></div>
-    <button id="collapseFilterBtn" class="collapse-filter" type="button">收起篩選</button>
+  </div>
+  <!-- Collapse button lives in its OWN opaque frame below the scrolling
+       panel, not inside it: solid background, nothing shows through behind it. -->
+  <div id="filterFooter" class="filter-footer" hidden>
+    <div class="filter-footer-inner">
+      <button id="collapseFilterBtn" class="collapse-filter" type="button">收起篩選</button>
+    </div>
   </div>
 </header>
 
@@ -155,7 +161,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213h"></script>
+<script src="app.js?v=20261213i"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>
