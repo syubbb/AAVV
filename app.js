@@ -220,19 +220,19 @@ function renderGrid(reset) {
   // A reset re-renders the whole list (filter / search / section change,
   // or a catalog shard arriving late). Previews are NOT stopped by it:
   // detach them first so they keep playing across the wipe, then
-  // re-attach the ones still on screen and close only the ones whose
-  // cards did not survive the new list (filtered out / other section).
-  // Killing every preview on every shard arrival was the old bug: tap
-  // a cover while the catalog was still loading and the preview died
-  // a second later when the next shard landed.
+  // re-attach the ones still on screen. Previews whose cards did not
+  // survive the new list (filtered out / other section) are NOT closed
+  // either — they keep playing detached, muted, and re-attach the
+  // moment their card comes back (Jing, 2026-12-14: a preview must not
+  // end because the list was touched). Killing every preview on every
+  // shard arrival was the old bug: tap a cover while the catalog was
+  // still loading and the preview died a second later when the next
+  // shard landed.
   if (reset) { detachPreviews(); grid.innerHTML = ''; }
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
   shown += slice.length;
   if (reset) {
-    [...previews.keys()].forEach((code) => {
-      if (!grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`)) closePreview(code, false);
-    });
     reattachPreviews();
   }
   emptyState.hidden = filtered.length > 0;
@@ -1371,10 +1371,17 @@ $('watchedBtn').addEventListener('click', () => {
 // Like MissAV's list: a single tap on a card cover turns the cover itself
 // into a muted looping highlight clip, right where the card is — no
 // full-screen overlay, no long press. Tap the playing preview again (or
-// tap the card body) to open the full player. Tapping empty space stops
-// all previews; tapping ANOTHER card starts a preview there too —
-// previews are independent, several can play at once. The old
-// long-press flow (500ms hold + full-screen overlay) is gone.
+// tap the card body) to open the full player. Tapping ANOTHER card starts
+// a preview there too — previews are independent, several can play at
+// once. The old long-press flow (500ms hold + full-screen overlay) is
+// gone. Previews are STICKY (Jing, 2026-12-14): once a preview is
+// playing, tapping anywhere else — empty space, another card, the
+// pager, a filter, the search box, scrolling — must NOT stop it. It
+// only ends when the previewing card is tapped again (which opens the
+// full player, and openVideo closes all previews) or when its stream
+// genuinely fails. A preview whose card leaves the list (filter /
+// search / section / page change) keeps playing detached, muted, and
+// re-attaches the moment its card comes back — same as a page switch.
 // No on-card label: a preview just plays, nothing pops up over it.
 //
 // The clip is SHORT: only PREVIEW_SECONDS of the highlight, looped in
@@ -1776,8 +1783,8 @@ function closeAllPreviews(suppress = true) {
 // A list reset (filter / search / section change, or a late catalog
 // shard) goes through renderGrid, which uses the same detach /
 // re-attach: previews whose cards survive the new list keep playing,
-// only previews whose cards are gone (filtered out, other section)
-// are closed.
+// and previews whose cards are gone (filtered out, other section)
+// keep playing detached too — nothing closes them (Jing, 2026-12-14).
 function detachPreviews() {
   previews.forEach((entry) => {
     if (entry.video && entry.video.parentNode) entry.video.parentNode.removeChild(entry.video);
@@ -1817,22 +1824,14 @@ grid.addEventListener('pointerover', (e) => {
   if (!card) return;
   prefetchPreview(card.dataset.code);
 });
-// A tap on empty space (not on any card) stops all previews and restores
-// the covers. Taps on cards are left alone: the grid click handler
-// decides (second tap → full player, first tap on a cover → a new
-// preview alongside the ones already playing).
-// "Empty space" is ONLY the blank list area — NOT the page controls:
-// tapping 下一頁 / 上一頁 / a page number / 跳轉 / 載入更多 / the
-// search and filter bar is operating the list, not dismissing a
-// preview. The old handler treated every non-card tap as empty space,
-// so a real tap on 下一頁 fired pointerdown → closeAllPreviews BEFORE
-// the click even reached the pager — that, not the re-render, was why
-// previews always stopped on a page switch.
-document.addEventListener('pointerdown', (e) => {
-  if (!previewActive()) return;
-  if (e.target.closest('.card, #pageBar, .pager, .topbar')) return;
-  closeAllPreviews(true);
-});
+// Tapping empty space used to stop all previews and restore the covers.
+// That handler is GONE (Jing, 2026-12-14): a preview must not end
+// because the user touched something else — empty space, the pager,
+// the search / filter bar, a scroll. There is deliberately no
+// document-level pointerdown closer any more: the only ways a preview
+// ends are a second tap on its own card (grid click handler below →
+// openVideo, which closes all previews), tapping a card body (same),
+// or its stream genuinely failing (error handler in startPreview).
 // Block the system long-press menu on covers so it never appears.
 grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
 
