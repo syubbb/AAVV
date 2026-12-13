@@ -230,3 +230,12 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
    shown only when a left swipe has no next remembered action. */
 .nav-toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 70; background: rgba(0,0,0,.8); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; white-space: nowrap; pointer-events: none; }
 .nav-toast[hidden] { display: none; }
+
+/* Bulk stream refresh （全部重新取得） progress panel */
+.bulk-panel { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.bulk-panel[hidden] { display: none; }
+.bulk-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.bulk-text { font-size: 14px; line-height: 1.4; }
+.bulk-bar { height: 8px; border-radius: 4px; background: var(--surface-alt); margin-top: 8px; overflow: hidden; }
+.bulk-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.bulk-note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }

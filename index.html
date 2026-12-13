@@ -18,6 +18,7 @@
       <button id="clearSearchBtn" class="clear-search" type="button" aria-label="清除搜尋" title="清除搜尋" hidden>×</button>
     </div>
     <button id="filterBtn" class="btn ghost" type="button">分類篩選</button>
+    <button id="bulkRefreshBtn" class="btn ghost" type="button">全部重新取得</button>
   </div>
   <div id="filterPanel" class="filter-panel" hidden>
     <div class="filter-row-top">
@@ -57,6 +58,11 @@
 <main class="main">
   <p id="countLine" class="count-line">載入中…</p>
   <p id="syncLine" class="sync-line"></p>
+  <div id="bulkPanel" class="bulk-panel" hidden>
+    <div class="bulk-row"><span id="bulkText" class="bulk-text"></span><button id="bulkStopBtn" class="btn ghost small" type="button">停止</button></div>
+    <div class="bulk-bar"><div id="bulkFill" class="bulk-fill"></div></div>
+    <p id="bulkNote" class="bulk-note"></p>
+  </div>
   <div id="activeFilters" class="active-filters"></div>
   <div id="grid" class="grid" aria-live="polite"><p class="empty">片單載入中…</p></div>
   <div id="emptyState" class="empty" hidden>沒有符合的影片，換個條件試試。</div>
@@ -163,7 +169,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213z"></script>
+<script src="app.js?v=20261214a"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

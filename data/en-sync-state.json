@@ -2,11 +2,11 @@
   "source": "jable-uncensored",
   "section": "https://jable.tv/categories/uncensored/",
   "totalPages": 12,
-  "lastRun": "2026-12-13T14:45:49.863Z",
-  "total": 266,
-  "withZhSub": 237,
-  "withCover": 266,
-  "withStream": 264,
+  "lastRun": "2026-12-13T14:56:36.691Z",
+  "total": 258,
+  "withZhSub": 229,
+  "withCover": 258,
+  "withStream": 256,
   "backDone": true,
   "note": "2026-12-13: EN zone rebuilt as Jable 無碼區; MissAV removed. scripts/sync-en.mjs is a no-op."
 }

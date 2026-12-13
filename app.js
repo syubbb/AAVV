@@ -47,6 +47,8 @@ let manifestUpdated = null;
 
 const $ = (id) => document.getElementById(id);
 const grid = $('grid'), searchInput = $('searchInput'), clearSearchBtn = $('clearSearchBtn'), filterBtn = $('filterBtn'),
+  bulkRefreshBtn = $('bulkRefreshBtn'), bulkPanel = $('bulkPanel'), bulkText = $('bulkText'),
+  bulkFill = $('bulkFill'), bulkStopBtn = $('bulkStopBtn'), bulkNote = $('bulkNote'),
   filterPanel = $('filterPanel'), filterFooter = $('filterFooter'),
   actressChips = $('actressChips'),
   jableGroupsEl = $('jableGroups'),
@@ -751,6 +753,7 @@ function ensureHls() {
 function loadStream(v) {
   if (hls) { hls.destroy(); hls = null; }
   video.removeAttribute('src'); video.load();
+  autoRefreshTried = null; // fresh automatic refresh attempt for this open
   resolveStream(v);
 }
 
@@ -852,21 +855,81 @@ function attachStream(url, v) {
     });
   }
 }
+// ---------- Fresh-stream refresh (Jable tokens expire ~3h) ----------
+// A stored Jable m3u8 token lives only ~3h after the sync that fetched
+// it, so a video opened later plays a dead URL (DLDSS-566, 2026-12-13:
+// its token had expired minutes before Jing opened it, and the old
+// retry button just re-attached the same dead URL).
+// The browser CANNOT mint a fresh Jable token itself: jable.tv sends no
+// CORS headers, so its detail page cannot be re-fetched from this site,
+// and the public CORS proxies tried (allorigins, corsproxy.io, codetabs)
+// all fail against Jable. The only fresh tokens the browser can reach
+// are the ones the GitHub sync already published — re-downloading the
+// part file that holds this video picks up a newer token when the sync
+// has run since the page loaded. That is what refreshVideoRecord does:
+// one or two small fetches, no Jable contact, no fake progress.
+// A video's part index follows from its position in the sorted catalog
+// (100 videos per part, same order as the files).
+const PART_SIZE = 100;
+function streamExpired(v) {
+  return v.stream_expires_at ? v.stream_expires_at * 1000 < Date.now() + 60 * 1000 : false;
+}
+async function refreshVideoRecord(v, key, manParts) {
+  // Returns true if the live published record carries a newer, live
+  // token for this video (and updates the in-memory record). The
+  // cache-busting query makes sure the fetch is not a stale browser
+  // cache copy — a refresh that returns yesterday's token is useless.
+  try {
+    const cat = catalogs[key] || [];
+    const idx = cat.indexOf(v);
+    if (idx < 0) return false;
+    const parts = manParts || (await fetchJsonWithRetry((key === 'en' ? 'data/en-manifest.json' : 'data/manifest.json') + '?t=' + Date.now()) || {}).parts;
+    if (!Array.isArray(parts)) return false;
+    const partPath = parts[Math.floor(idx / PART_SIZE)];
+    if (!partPath) return false;
+    const chunk = await fetchJsonWithRetry(partPath + '?t=' + Date.now());
+    if (!Array.isArray(chunk)) return false;
+    const fresh = chunk.find((x) => x.code === v.code);
+    if (!fresh || !fresh.stream_url || fresh.stream_url === v.stream_url) return false;
+    if (fresh.stream_expires_at && fresh.stream_expires_at * 1000 < Date.now() + 60 * 1000) return false;
+    v.stream_url = fresh.stream_url;
+    v.stream_expires_at = fresh.stream_expires_at;
+    return true;
+  } catch (e) { return false; }
+}
+// One automatic refresh attempt per player open: if the stored token is
+// dead (or playback errors on it), fetch the live record once and play
+// the fresh token — no manual tap needed. The retry button re-runs the
+// same check, so it works after a sync lands.
+let autoRefreshTried = null; // code already auto-refreshed this open
+async function autoRefreshAndPlay(v) {
+  if (autoRefreshTried === v.code) return false;
+  autoRefreshTried = v.code;
+  showStreamState('loading', '串流已過期，正在重新取得…');
+  if (await refreshVideoRecord(v, section)) {
+    if (current !== v) return false;
+    attachStream(v.stream_url, v);
+    return true;
+  }
+  return false;
+}
 async function resolveStream(v) {
   showStreamState('loading', '正在取得播放來源…');
-  // Jable: the stored mushroomtrack playlist is attached DIRECTLY,
-  // with no fetch() liveness check. The host only sends
-  // Access-Control-Allow-Origin for Origin https://jable.tv, so a
-  // fetch() from this site is always CORS-blocked (it would look dead
-  // even when the stream is fine), and the detail page cannot be
-  // re-fetched in the browser either. iPhone Safari plays the m3u8
-  // natively from a <video> element, which needs no CORS; if the
-  // token has expired (~3h after sync) the video errors and the error
-  // state below is shown. Desktop Chrome via hls.js cannot play it
-  // (same CORS wall) — a Jable-side limitation, not a bug here.
+  // Jable: the stored mushroomtrack playlist is attached DIRECTLY when
+  // its token is still live (no fetch() liveness check — the host only
+  // sends Access-Control-Allow-Origin for Origin https://jable.tv, so a
+  // fetch() from this site is always CORS-blocked and would look dead
+  // even when the stream is fine). iPhone Safari plays the m3u8
+  // natively from a <video> element, which needs no CORS. Desktop
+  // Chrome via hls.js cannot play it (same CORS wall) — a Jable-side
+  // limitation, not a bug here. When the token is expired or missing,
+  // the live published record is tried automatically (see above) —
+  // the retry button does the same, so it actually works now.
   if (isJable(v)) {
-    if (v.stream_url) { attachStream(v.stream_url, v); return; }
-    showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
+    if (v.stream_url && !streamExpired(v)) { attachStream(v.stream_url, v); return; }
+    if (await autoRefreshAndPlay(v)) return;
+    if (current !== v) return;
+    showStreamState('error', '串流已過期，尚未同步到新串流（片單每 3 小時更新一次）。按下方按鈕可再試一次。');
     return;
   }
   // 1) Stored URL, verified live.
@@ -897,9 +960,20 @@ retryStreamBtn.addEventListener('click', (e) => { e.stopPropagation(); if (curre
 // the opaque "正在取得播放來源…" text.
 video.addEventListener('playing', () => showStreamState('ok'));
 video.addEventListener('loadeddata', () => showStreamState('ok'));
-video.addEventListener('error', () => {
+video.addEventListener('error', async () => {
   // Ignore the empty-source error from loadStream's reset (no currentSrc yet).
-  if (current && video.error && video.currentSrc) showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
+  if (!current || !video.error || !video.currentSrc) return;
+  // A live token can still fail (network blip), and a token with no
+  // recorded expiry can already be dead: try once to refresh from the
+  // live published record before showing the error state.
+  if (isJable(current) && autoRefreshTried !== current.code) {
+    const v = current;
+    if (await autoRefreshAndPlay(v)) return;
+    if (current !== v) return;
+    showStreamState('error', '串流已過期，尚未同步到新串流（片單每 3 小時更新一次）。按下方按鈕可再試一次。');
+    return;
+  }
+  showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
 });
 
 // Hide the player UI without touching history. Restores the list
@@ -1245,9 +1319,15 @@ function previewActive() { return previews.size > 0; }
 // #EXTM3U); (2) only if it is missing or dead, re-fetch the detail page
 // in the browser and unpack the player script. Returns a URL or null.
 async function resolvePreviewStream(v) {
-  // Jable: return the stored playlist directly — see resolveStream
-  // for why no fetch() check or detail re-fetch is possible here.
-  if (isJable(v)) return v.stream_url || null;
+  // Jable: return the stored playlist when its token is still live;
+  // an expired token is refreshed from the live published record first
+  // (see refreshVideoRecord). A failed refresh falls back to the stored
+  // URL — the preview just won't play, same as before.
+  if (isJable(v)) {
+    if (v.stream_url && !streamExpired(v)) return v.stream_url;
+    if (await refreshVideoRecord(v, section)) return v.stream_url;
+    return v.stream_url || null;
+  }
   if (v.stream_url) {
     try {
       const r = await fetchWithTimeout(v.stream_url, 8000);
@@ -1563,6 +1643,99 @@ $('clearFiltersBtn').addEventListener('click', () => {
   filters.jtags = new Set(); filters.actress = '';
   filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   syncPanel(); applyFilters();
+});
+
+// ---------- Bulk stream refresh （全部重新取得） ----------
+// What this can and cannot do — read before "fixing" it:
+// The browser cannot mint a fresh Jable token (no CORS to jable.tv, no
+// working public proxy — see refreshVideoRecord). This button
+// re-downloads the PUBLISHED catalog parts and picks up whatever fresh
+// tokens the GitHub sync has already published since the page loaded.
+// It can only renew videos the sync has already refreshed — typically
+// the newest videos; older ones stay expired until their turn in the
+// sync cycle (~3h per run, newest first). The numbers are real counts,
+// never simulated: checked / renewed / still-expired. One part at a
+// time (100 videos each) with a short pause so the page stays
+// responsive, stoppable mid-run; a stopped or finished run reports
+// exactly how far it got. If a section's published manifest has not
+// changed since the page loaded, that section is skipped outright
+// (nothing new to pick up) instead of re-downloading ~19MB for nothing.
+let bulkRunning = false, bulkStop = false;
+function bulkSetProgress(checked, total, renewed, stillDead) {
+  bulkText.textContent = `正在更新串流… 已檢查 ${checked}／共 ${total} 部 · 已更新 ${renewed} 部 · 仍失效 ${stillDead} 部`;
+  bulkFill.style.width = total ? `${Math.round((checked / total) * 100)}%` : '0%';
+}
+async function runBulkRefresh() {
+  if (bulkRunning) return;
+  bulkRunning = true; bulkStop = false;
+  bulkRefreshBtn.disabled = true; bulkRefreshBtn.textContent = '更新中…';
+  bulkPanel.hidden = false; bulkStopBtn.hidden = false; bulkStopBtn.textContent = '停止';
+  bulkNote.textContent = '從最新發布的片單重新取得串流（同步每 3 小時更新一次；還沒同步到的，下次同步後再試）。';
+  const keys = ['zh', 'en'];
+  const total = catalogs.zh.length + catalogs.en.length;
+  let checked = 0, renewed = 0, stillDead = 0, failedParts = 0, skippedSections = 0;
+  bulkSetProgress(0, total, renewed, stillDead);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const key of keys) {
+    if (bulkStop) break;
+    const cat = catalogs[key] || [];
+    if (!cat.length) continue;
+    // Skip the section outright if the published manifest is unchanged
+    // since this page loaded — re-downloading it could renew nothing.
+    let man = null;
+    try {
+      man = await fetchJsonWithRetry((key === 'en' ? 'data/en-manifest.json' : 'data/manifest.json') + '?t=' + Date.now());
+    } catch (e) { /* fall through: try the parts anyway */ }
+    if (man && man.updated && manifestUpdatedBy[key] && man.updated === manifestUpdatedBy[key]) {
+      checked += cat.length; skippedSections++;
+      bulkSetProgress(checked, total, renewed, stillDead);
+      continue;
+    }
+    const parts = (man && Array.isArray(man.parts)) ? man.parts : null;
+    if (!parts) { failedParts++; checked += cat.length; bulkSetProgress(checked, total, renewed, stillDead); continue; }
+    const byCode = new Map(cat.map((v) => [v.code, v]));
+    for (let pi = 0; pi < parts.length; pi++) {
+      if (bulkStop) break;
+      let chunk = null;
+      try { chunk = await fetchJsonWithRetry(parts[pi] + '?t=' + Date.now()); } catch (e) { failedParts++; }
+      if (Array.isArray(chunk)) {
+        for (const fresh of chunk) {
+          checked++;
+          const v = byCode.get(fresh.code);
+          if (!v) continue;
+          if (v.stream_url && !streamExpired(v)) continue; // live already
+          if (fresh.stream_url && fresh.stream_url !== v.stream_url
+            && !(fresh.stream_expires_at && fresh.stream_expires_at * 1000 < Date.now() + 60 * 1000)) {
+            v.stream_url = fresh.stream_url;
+            v.stream_expires_at = fresh.stream_expires_at;
+            renewed++;
+          } else if (!v.stream_url || streamExpired(v)) {
+            stillDead++;
+          }
+        }
+      } else {
+        // A failed part: count its videos as checked so the total stays honest.
+        checked += Math.max(0, Math.min(PART_SIZE, cat.length - pi * PART_SIZE));
+      }
+      bulkSetProgress(checked, total, renewed, stillDead);
+      await sleep(30);
+    }
+    if (man && man.updated) manifestUpdatedBy[key] = man.updated;
+  }
+  bulkRunning = false;
+  bulkRefreshBtn.disabled = false; bulkRefreshBtn.textContent = '全部重新取得';
+  bulkStopBtn.textContent = '收起';
+  bulkFill.style.width = total ? `${Math.round((checked / total) * 100)}%` : '0%';
+  const stopped = bulkStop ? '已停止。' : '更新完成。';
+  const skipped = skippedSections ? `其中 ${skippedSections} 區片單自打開後沒有更新，已跳過。` : '';
+  const failed = failedParts ? ` ${failedParts} 個分片讀取失敗。` : '';
+  bulkText.textContent = `${stopped}已檢查 ${checked}／共 ${total} 部。`;
+  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 3 小時一次，再按一次全部重新取得）。${skipped}${failed}`;
+}
+bulkRefreshBtn.addEventListener('click', runBulkRefresh);
+bulkStopBtn.addEventListener('click', () => {
+  if (bulkRunning) { bulkStop = true; bulkStopBtn.textContent = '停止中…'; }
+  else bulkPanel.hidden = true;
 });
 moreBtn.addEventListener('click', () => renderGrid(false));
 
