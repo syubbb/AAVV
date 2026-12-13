@@ -93,7 +93,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .video-wrap video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 .icon-btn { position: absolute; z-index: 6; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); backdrop-filter: blur(4px); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon-btn.fs { top: 10px; right: 10px; }
-.tap-zone { position: absolute; top: 0; bottom: 0; width: 38%; z-index: 3; background: transparent; border: 0; cursor: pointer; }
+.tap-zone { position: absolute; top: 0; bottom: 0; width: 38%; z-index: 3; background: transparent; border: 0; cursor: pointer; transition: opacity .3s; }
 .tap-zone.left { left: 0; }
 .tap-zone.right { right: 0; }
 .center-controls { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; display: flex; align-items: center; gap: 16px; pointer-events: none; transition: opacity .3s; }
@@ -107,8 +107,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .seek-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; transform: translateY(2px); pointer-events: none; }
 .seek-flash { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 7; background: rgba(0,0,0,.6); backdrop-filter: blur(4px); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; display: flex; align-items: center; gap: 4px; }
 .seek-flash[hidden] { display: none; }
-.video-wrap.hide-controls .center-controls { opacity: 0; }
-.video-wrap.hide-controls .icon-btn.fs { opacity: 0; }
+.video-wrap.hide-controls .center-controls { opacity: 0; pointer-events: none; }
+.video-wrap.hide-controls .center-controls .round-btn { pointer-events: none; }
+.video-wrap.hide-controls .tap-zone { opacity: 0; pointer-events: none; }
+.video-wrap.hide-controls .icon-btn.fs { opacity: 0; pointer-events: none; }
 .no-stream { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #bbb; background: var(--surface); z-index: 4; padding: 20px; text-align: center; font-size: 14px; pointer-events: none; }
 /* The overlay must never swallow taps: the left/right ±10s tap zones sit
    BELOW it (z-index 3), so a stuck overlay used to block them entirely. */

@@ -22,7 +22,7 @@
 //       merged catalog for that range and NO_STATE skips the state file.
 // Node 18+ (global fetch). No dependencies.
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -122,13 +122,38 @@ function parseDetail(html, slug) {
   };
   const cover = og('og:image');
   const ogTitle = og('og:title') || '';
-  // Info block: strip scripts/styles, then take the text region from
-  // "發行日期" to the end of the "標籤" line.
+  // Info block: each row is <div class="text-secondary"><span>LABEL:</span>
+  // ...value links...</div>. Multi-value rows (類型, 女優) list EVERY
+  // value as its own <a> — the old text-line parser only ever took the
+  // first line after the label, so 3,505 of 3,647 videos ended up with
+  // just ["中文字幕"] and multi-actress videos lost actresses. Parse the
+  // divs and collect ALL values per row.
   const noScript = html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<style[\s\S]*?<\/style>/g, ' ');
+  const infoRows = {};
+  {
+    const rowRe = /<div class="text-secondary">\s*<span>([^<]+):<\/span>([\s\S]*?)<\/div>/g;
+    let m;
+    while ((m = rowRe.exec(noScript))) {
+      const label = m[1].trim();
+      if (infoRows[label]) continue; // first occurrence is the info block
+      const inner = m[2];
+      const vals = [];
+      const linkRe = /<a[^>]*>([^<]*)<\/a>/g;
+      let lm;
+      while ((lm = linkRe.exec(inner))) { const t = lm[1].trim(); if (t) vals.push(t); }
+      if (!vals.length) {
+        const txt = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (txt) vals.push(txt);
+      }
+      infoRows[label] = vals;
+    }
+  }
+  // Fallback: old text-line approach, for mirror layouts without the divs.
   const start = noScript.indexOf('發行日期');
   const infoHtml = start >= 0 ? noScript.slice(start, start + 6000) : '';
   const infoText = stripTags(infoHtml).split('\n').map((s) => s.trim()).filter(Boolean);
   const field = (label) => {
+    if (infoRows[label] && infoRows[label].length) return infoRows[label][0];
     const i = infoText.findIndex((t) => t === label || t.startsWith(label + ':') || t === label + ':');
     if (i < 0) return null;
     let v = infoText[i].replace(/^[^:]*:\s*/, '');
@@ -136,6 +161,7 @@ function parseDetail(html, slug) {
     return v || null;
   };
   const listField = (label) => {
+    if (infoRows[label] && infoRows[label].length) return infoRows[label];
     const v = field(label);
     if (!v) return [];
     return v.split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
@@ -201,9 +227,22 @@ function loadJson(path, fallback) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
 }
 
+function loadCatalog() {
+  if (existsSync(DATA)) return loadJson(DATA, []);
+  // Fallback: rebuild from sharded parts (e.g. when videos.json was
+  // never pushed because it is too large for the Contents API).
+  // The site loads manifest + parts, so the parts ARE the catalog.
+  const out = [];
+  try {
+    const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
+    for (const f of files) out.push(...loadJson(join(ROOT, 'data', 'parts', f), []));
+  } catch {}
+  return out;
+}
+
 async function main() {
   mkdirSync(join(ROOT, 'data'), { recursive: true });
-  const catalog = loadJson(DATA, []);
+  const catalog = loadCatalog();
   const byCode = new Map(catalog.map((v) => [v.code, v]));
   const state = loadJson(STATE, { backPage: 3, lastRun: null, total: catalog.length });
 

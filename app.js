@@ -213,7 +213,7 @@ function openVideo(code) {
   const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
     ['發行日期', v.release_date || '—'],
-    ['番號', `<span class="code-font">${esc(displayCode(v))}-CHINESE-SUBTITLE</span>`],
+    ['番號', `<span class="code-font">${esc(displayCode(v))}</span>`],
     ...(v.title_jp ? [['標題', esc(v.title_jp)]] : []),
     ['女優', (v.actresses || []).map((a) => link('actress', a)).join('、') || '—'],
     ['類型', (v.genres || []).filter((g) => g !== '中文字幕').join('、') || '—'],
@@ -243,6 +243,7 @@ function openVideo(code) {
   document.body.style.overflow = 'hidden';
   setSeekUI(0);
   timeLabel.textContent = '0:00:00 / 0:00:00';
+  showControls(); // controls start visible when a video opens
   loadStream(v);
 }
 
@@ -435,11 +436,25 @@ function seekBy(sec) {
   flashSeek(sec < 0 ? 'back' : 'fwd', sec);
   pokeControls();
 }
-function pokeControls() {
+// Controls visibility: "tap video to show, tap outside to hide".
+// The play/pause and ±10s round buttons plus the left/right tap zones
+// are only live while the controls are shown. While hidden, a tap on the
+// video only reveals the controls — it must NOT pause or seek, otherwise
+// a stray touch moves the video. Tapping anywhere outside the video
+// frame hides the controls immediately.
+let controlsVisible = true;
+function showControls() {
+  controlsVisible = true;
   videoWrap.classList.remove('hide-controls');
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => { if (!video.paused) videoWrap.classList.add('hide-controls'); }, 2600);
+  hideTimer = setTimeout(() => { if (!video.paused) hideControls(); }, 2600);
 }
+function hideControls() {
+  controlsVisible = false;
+  videoWrap.classList.add('hide-controls');
+  clearTimeout(hideTimer);
+}
+function pokeControls() { showControls(); }
 
 function setSeekUI(ratio) {
   const pct = Math.min(100, Math.max(0, ratio * 100));
@@ -469,21 +484,34 @@ video.addEventListener('timeupdate', () => {
     saveProgress();
   }
 });
-video.addEventListener('click', () => { togglePlay(); });
+// Tap on the video itself: if the controls are hidden, the tap only
+// reveals them (no pause, no seek); if they are shown, it toggles play.
+video.addEventListener('click', () => {
+  if (!controlsVisible) { showControls(); return; }
+  togglePlay();
+});
 videoWrap.addEventListener('mousemove', pokeControls);
 
 playBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
 $('back10Btn').addEventListener('click', (e) => { e.stopPropagation(); seekBy(-10); });
 $('fwd10Btn').addEventListener('click', (e) => { e.stopPropagation(); seekBy(10); });
-$('tapLeft').addEventListener('click', () => seekBy(-10));
-$('tapRight').addEventListener('click', () => seekBy(10));
+// Tap zones: same gate — a tap while the controls are hidden only
+// reveals them; only a tap while they are shown actually seeks.
+$('tapLeft').addEventListener('click', () => { if (!controlsVisible) { showControls(); return; } seekBy(-10); });
+$('tapRight').addEventListener('click', () => { if (!controlsVisible) { showControls(); return; } seekBy(10); });
 $('fsBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   if (document.fullscreenElement) document.exitFullscreen();
   else videoWrap.requestFullscreen?.() || video.webkitEnterFullscreen?.();
 });
 $('backBtn').addEventListener('click', closePlayer);
-overlay.addEventListener('click', (e) => { if (e.target === overlay) closePlayer(); });
+// Tap outside the video frame (progress bar, meta text, anywhere else in
+// the overlay) hides the controls immediately; tap the video again to
+// bring them back. Tapping the overlay background itself still closes.
+overlay.addEventListener('click', (e) => {
+  if (e.target === overlay) { closePlayer(); return; }
+  if (!videoWrap.contains(e.target)) hideControls();
+});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) closePlayer(); });
 
 // Custom draggable progress bar: drag previews, release commits.
