@@ -17,6 +17,9 @@
 //       continuing from data/sync-state.json so the archive grows daily.
 //       MAX_DETAIL (default 400) — detail fetches per run (safety cap).
 //       CONCURRENCY (default 4).
+//       RANGE_START / RANGE_END — if set, scan only that listing-page
+//       range (parallel backfill worker); OUT_FILE then receives the
+//       merged catalog for that range and NO_STATE skips the state file.
 // Node 18+ (global fetch). No dependencies.
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -37,6 +40,10 @@ const NEW_PAGES = Number(process.env.NEW_PAGES || 2);
 const BACK_PAGES = Number(process.env.BACK_PAGES || 8);
 const MAX_DETAIL = Number(process.env.MAX_DETAIL || 400);
 const CONCURRENCY = Number(process.env.CONCURRENCY || 4);
+const RANGE_START = Number(process.env.RANGE_START || 0);
+const RANGE_END = Number(process.env.RANGE_END || 0);
+const OUT_FILE = process.env.OUT_FILE || null;
+const NO_STATE = process.env.NO_STATE === '1';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,7 +52,11 @@ async function fetchText(url, tries = 3) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.text();
+      const text = await res.text();
+      // The mirror intermittently returns an empty body under parallel
+      // load; treat it as a failure so the retry loop re-fetches it.
+      if (!text || text.length < 100) throw new Error('empty response');
+      return text;
     } catch (e) {
       if (i === tries - 1) throw e;
       await sleep(800 * (i + 1));
@@ -198,23 +209,35 @@ async function main() {
 
   // Pages to scan: newest first, then back-catalog continuation (unless
   // the back catalog is already exhausted — then only newest pages).
+  // Range mode (parallel backfill): scan exactly that page range.
   const pages = [];
-  for (let p = 1; p <= NEW_PAGES; p++) pages.push(p);
-  if (!state.backDone) for (let p = state.backPage; p < state.backPage + BACK_PAGES; p++) pages.push(p);
+  if (RANGE_START > 0 && RANGE_END >= RANGE_START) {
+    for (let p = RANGE_START; p <= RANGE_END; p++) pages.push(p);
+  } else {
+    for (let p = 1; p <= NEW_PAGES; p++) pages.push(p);
+    if (!state.backDone) for (let p = state.backPage; p < state.backPage + BACK_PAGES; p++) pages.push(p);
+  }
   console.log(`catalog: ${catalog.length} videos; scanning pages ${pages.join(',')}`);
 
   const seen = new Set();
   const toDetail = [];
   let backExhausted = false;
+  let emptyStreak = 0;
   for (const page of pages) {
     const url = `${BASE}${SECTION}?page=${page}`;
     let html;
     try { html = await fetchText(url); } catch (e) { console.log(`page ${page} failed: ${e.message}`); continue; }
     const cards = parseListing(html);
     console.log(`page ${page}: ${cards.length} cards`);
-    // A back-catalog page with 0 cards means we have passed the last
-    // page of the section: the back catalog is exhausted.
-    if (cards.length === 0 && page > NEW_PAGES) { backExhausted = true; break; }
+    // A back-catalog page with 0 cards means we may have passed the last
+    // page — but single empty pages also happen transiently, so only
+    // stop after 3 consecutive empty back pages.
+    if (cards.length === 0 && page > NEW_PAGES) {
+      emptyStreak++;
+      if (emptyStreak >= 3) { backExhausted = true; break; }
+      continue;
+    }
+    emptyStreak = 0;
     let fresh = 0;
     for (const c of cards) {
       if (seen.has(c.code)) continue;
@@ -272,7 +295,11 @@ async function main() {
     if (b.release_date) return 1;
     return (b.code || '').localeCompare(a.code || '');
   });
-  writeFileSync(DATA, JSON.stringify(videos) + '\n', 'utf8');
+  writeFileSync(OUT_FILE || DATA, JSON.stringify(videos) + '\n', 'utf8');
+  if (NO_STATE) {
+    console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${videos.filter((v) => v.cover_url).length} withStream=${videos.filter((v) => v.stream_url).length} (range mode, state untouched)`);
+    return;
+  }
   const newState = {
     backPage: backExhausted ? state.backPage : state.backPage + BACK_PAGES,
     backDone: backExhausted || state.backDone || false,
