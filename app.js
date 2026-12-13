@@ -3,7 +3,7 @@
 // live in localStorage only. Playback: HLS via hls.js (native on Safari).
 'use strict';
 
-const VIDEOS_URL = 'data/videos.json';
+const VIDEOS_URL = 'data/manifest.json'; // kept for reference; the loader below fetches the manifest then all parts.
 const LS_WATCHED = 'aavv-watched-v1';
 const LS_PROGRESS = 'aavv-progress-v1';
 const PAGE_SIZE = 60;
@@ -333,11 +333,14 @@ $('refreshBtn').addEventListener('click', () => {
   alert('片單由 GitHub Actions 每天凌晨 3 點自動更新；也可以在 repo 的 Actions 頁按 Run workflow 手動更新。');
 });
 
-fetch(VIDEOS_URL)
+fetch('data/manifest.json')
   .then((r) => r.json())
+  .then((man) => Promise.all(
+    man.parts.map((p) => fetch(p).then((r) => r.json())),
+  ).then((chunks) => chunks.flat()))
   .then((data) => {
     videos = Array.isArray(data) ? data : [];
     buildFacets();
     applyFilters();
   })
-  .catch(() => { grid.innerHTML = '<p class="empty">片單載入失敗，請確認 data/videos.json 存在。</p>'; });
+  .catch(() => { grid.innerHTML = '<p class="empty">片單載入失敗，請確認 data/manifest.json 存在。</p>'; });
