@@ -1544,6 +1544,7 @@ async function startPreview(code, shown) {
     thumb.innerHTML = '';
     thumb.appendChild(previewVideo);
     card.classList.add('previewing');
+    tapFeedback(card); // the cover wobbles once: the tap is felt at once
     setMediaTitle(true); // the preview is also playback: same media title
   }
   // Why the old preview was black on iPhone (MANX-037's stored stream was
@@ -1687,10 +1688,24 @@ async function openPreview(code) {
     if (thumb) { thumb.innerHTML = ''; thumb.appendChild(existing.video); }
     existing.card = card; existing.thumb = thumb;
     card.classList.add('previewing');
+    tapFeedback(card); // the cover wobbles once: the tap is felt at once
     setMediaTitle(true);
     return;
   }
   startPreview(code, true);
+}
+// Tap feedback (Jing, 2026-12-14): wobble the tapped cover once so the
+// tap is felt before the first preview frame arrives. The class is
+// removed when the animation ends; removing it first (with a reflow)
+// lets repeat taps re-trigger it. Warm-ups never call this — nothing
+// visible changes while warming, so there is nothing to feel.
+function tapFeedback(card) {
+  const thumb = card && card.querySelector('.thumb');
+  if (!thumb) return;
+  thumb.classList.remove('tap-shake');
+  void thumb.offsetWidth;
+  thumb.classList.add('tap-shake');
+  thumb.addEventListener('animationend', () => thumb.classList.remove('tap-shake'), { once: true });
 }
 // Warm-up: start a card's preview detached (muted, nothing visible) so
 // a later tap finds it already buffering. Used for the first visible
@@ -1862,7 +1877,13 @@ $('clearFiltersBtn').addEventListener('click', () => {
 // tokens the GitHub sync has already published since the page loaded.
 // It can only renew videos the sync has already refreshed — typically
 // the newest videos; older ones stay expired until their turn in the
-// sync cycle (~3h per run, newest first). The numbers are real counts,
+// sync cycle (hourly runs, newest first). It covers BOTH sections
+// （中文區 + 無碼區） in one run — the button lives in the header, so it
+// is there whichever section is open. NOTE 2026-12-14: the 無碼區 half
+// only works if the published en-* parts are actually refreshed: the
+// hourly workflow must run sync-jable-uncensored.mjs AND commit
+// data/en-* (see .github/workflows/jable-sync.yml) — otherwise the
+// en manifest never changes and this skips 無碼區 as "unchanged".
 // never simulated: checked / renewed / still-expired. One part at a
 // time (100 videos each) with a short pause so the page stays
 // responsive, stoppable mid-run; a stopped or finished run reports
@@ -1870,8 +1891,8 @@ $('clearFiltersBtn').addEventListener('click', () => {
 // changed since the page loaded, that section is skipped outright
 // (nothing new to pick up) instead of re-downloading ~19MB for nothing.
 let bulkRunning = false, bulkStop = false;
-function bulkSetProgress(checked, total, renewed, stillDead) {
-  bulkText.textContent = `正在更新串流… 已檢查 ${checked}／共 ${total} 部 · 已更新 ${renewed} 部 · 仍失效 ${stillDead} 部`;
+function bulkSetProgress(checked, total, renewed, stillDead, sectionName) {
+  bulkText.textContent = `正在更新串流${sectionName ? `（${sectionName}）` : ''}… 已檢查 ${checked}／共 ${total} 部 · 已更新 ${renewed} 部 · 仍失效 ${stillDead} 部`;
   bulkFill.style.width = total ? `${Math.round((checked / total) * 100)}%` : '0%';
 }
 async function runBulkRefresh() {
@@ -1879,10 +1900,12 @@ async function runBulkRefresh() {
   bulkRunning = true; bulkStop = false;
   bulkRefreshBtn.disabled = true; bulkRefreshBtn.textContent = '更新中…';
   bulkPanel.hidden = false; bulkStopBtn.hidden = false; bulkStopBtn.textContent = '停止';
-  bulkNote.textContent = '從最新發布的片單重新取得串流（同步每 3 小時更新一次；還沒同步到的，下次同步後再試）。';
+  bulkNote.textContent = '中文區＋無碼區一起更新：從最新發布的片單重新取得串流（同步每小時更新一次；還沒同步到的，下次同步後再試）。';
   const keys = ['zh', 'en'];
+  const sectionName = { zh: '中文區', en: '無碼區' };
   const total = catalogs.zh.length + catalogs.en.length;
   let checked = 0, renewed = 0, stillDead = 0, failedParts = 0, skippedSections = 0;
+  const skippedNames = [];
   bulkSetProgress(0, total, renewed, stillDead);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (const key of keys) {
@@ -1896,12 +1919,12 @@ async function runBulkRefresh() {
       man = await fetchJsonWithRetry((key === 'en' ? 'data/en-manifest.json' : 'data/manifest.json') + '?t=' + Date.now());
     } catch (e) { /* fall through: try the parts anyway */ }
     if (man && man.updated && manifestUpdatedBy[key] && man.updated === manifestUpdatedBy[key]) {
-      checked += cat.length; skippedSections++;
-      bulkSetProgress(checked, total, renewed, stillDead);
+      checked += cat.length; skippedSections++; skippedNames.push(sectionName[key]);
+      bulkSetProgress(checked, total, renewed, stillDead, sectionName[key]);
       continue;
     }
     const parts = (man && Array.isArray(man.parts)) ? man.parts : null;
-    if (!parts) { failedParts++; checked += cat.length; bulkSetProgress(checked, total, renewed, stillDead); continue; }
+    if (!parts) { failedParts++; checked += cat.length; bulkSetProgress(checked, total, renewed, stillDead, sectionName[key]); continue; }
     const byCode = new Map(cat.map((v) => [v.code, v]));
     for (let pi = 0; pi < parts.length; pi++) {
       if (bulkStop) break;
@@ -1926,7 +1949,7 @@ async function runBulkRefresh() {
         // A failed part: count its videos as checked so the total stays honest.
         checked += Math.max(0, Math.min(PART_SIZE, cat.length - pi * PART_SIZE));
       }
-      bulkSetProgress(checked, total, renewed, stillDead);
+      bulkSetProgress(checked, total, renewed, stillDead, sectionName[key]);
       await sleep(30);
     }
     if (man && man.updated) manifestUpdatedBy[key] = man.updated;
@@ -1936,10 +1959,10 @@ async function runBulkRefresh() {
   bulkStopBtn.textContent = '收起';
   bulkFill.style.width = total ? `${Math.round((checked / total) * 100)}%` : '0%';
   const stopped = bulkStop ? '已停止。' : '更新完成。';
-  const skipped = skippedSections ? `其中 ${skippedSections} 區片單自打開後沒有更新，已跳過。` : '';
+  const skipped = skippedSections ? `${skippedNames.join('、')}片單自打開後沒有更新，已跳過。` : '';
   const failed = failedParts ? ` ${failedParts} 個分片讀取失敗。` : '';
-  bulkText.textContent = `${stopped}已檢查 ${checked}／共 ${total} 部。`;
-  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 3 小時一次，再按一次更新串流）。點開仍失效的影片時，會自動嘗試備用來源。${skipped}${failed}`;
+  bulkText.textContent = `${stopped}已檢查 ${checked}／共 ${total} 部（中文區＋無碼區）。`;
+  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 1 小時一次，再按一次更新串流）。點開仍失效的影片時，會自動嘗試備用來源。${skipped}${failed}`;
 }
 bulkRefreshBtn.addEventListener('click', runBulkRefresh);
 bulkStopBtn.addEventListener('click', () => {

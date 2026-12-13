@@ -146,6 +146,21 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .thumb video.inline-preview { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
 .card.previewing .thumb { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+/* Tap feedback (Jing, 2026-12-14): the cover wobbles once when tapped
+   to preview, so the tap is felt before the first frame arrives. The
+   class is added by openPreview() and removed on animationend. */
+@keyframes tap-shake {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(.96) rotate(-.7deg); }
+  55% { transform: scale(1.02) rotate(.7deg); }
+  80% { transform: scale(.995) rotate(-.2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .thumb.tap-shake { animation: tap-shake .32s ease; }
+  .card:active .thumb { transform: scale(.97); transition: transform .08s ease; }
+}
+
 /* Player overlay */
 .overlay { position: fixed; inset: 0; z-index: 50; background: #000; overflow-y: auto; }
 .overlay[hidden] { display: none; }
