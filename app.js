@@ -1645,7 +1645,7 @@ $('clearFiltersBtn').addEventListener('click', () => {
   syncPanel(); applyFilters();
 });
 
-// ---------- Bulk stream refresh （全部重新取得） ----------
+// ---------- Bulk stream refresh （更新串流） ----------
 // What this can and cannot do — read before "fixing" it:
 // The browser cannot mint a fresh Jable token (no CORS to jable.tv, no
 // working public proxy — see refreshVideoRecord). This button
@@ -1723,14 +1723,14 @@ async function runBulkRefresh() {
     if (man && man.updated) manifestUpdatedBy[key] = man.updated;
   }
   bulkRunning = false;
-  bulkRefreshBtn.disabled = false; bulkRefreshBtn.textContent = '全部重新取得';
+  bulkRefreshBtn.disabled = false; bulkRefreshBtn.textContent = '更新串流';
   bulkStopBtn.textContent = '收起';
   bulkFill.style.width = total ? `${Math.round((checked / total) * 100)}%` : '0%';
   const stopped = bulkStop ? '已停止。' : '更新完成。';
   const skipped = skippedSections ? `其中 ${skippedSections} 區片單自打開後沒有更新，已跳過。` : '';
   const failed = failedParts ? ` ${failedParts} 個分片讀取失敗。` : '';
   bulkText.textContent = `${stopped}已檢查 ${checked}／共 ${total} 部。`;
-  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 3 小時一次，再按一次全部重新取得）。${skipped}${failed}`;
+  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 3 小時一次，再按一次更新串流）。${skipped}${failed}`;
 }
 bulkRefreshBtn.addEventListener('click', runBulkRefresh);
 bulkStopBtn.addEventListener('click', () => {
