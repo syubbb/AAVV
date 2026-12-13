@@ -229,6 +229,10 @@ async function main() {
     try { html = await fetchText(url); } catch (e) { console.log(`page ${page} failed: ${e.message}`); continue; }
     let cards = parseListing(html);
     console.log(`page ${page}: ${cards.length} cards`);
+    if (cards.length === 0) {
+      // Save the card-less page for diagnosis (throttle/challenge page?).
+      try { writeFileSync(`/tmp/empty-page-${page}.html`, html); } catch {}
+    }
     // A back-catalog page with 0 cards means we may have passed the last
     // page — but the mirror also serves card-less pages transiently when
     // throttled, so wait and re-fetch once before counting it, and only
@@ -267,7 +271,7 @@ async function main() {
       }
     }
     console.log(`page ${page}: ${fresh} new`);
-    await sleep(300);
+    await sleep(1200);
   }
   console.log(`detail fetches queued: ${toDetail.length} (cap ${MAX_DETAIL})`);
 
