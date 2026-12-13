@@ -124,20 +124,26 @@ function normCode(code) {
   return String(code || '').toUpperCase().replace(/-(CHINESE|ENGLISH)-SUBTITLE$/, '');
 }
 
+// An ad video: Jable marks its own ad slots with "[廣告]" in the
+// title (e.g. "[廣告] MDX-082 …"). Titles that merely MENTION 廣告
+// in the plot (社群廣告, 廣告代理商, 廣告女郎) are NOT ads.
+const isAd = (v) => /\[廣告\]/.test(v.title_zh || '') || /\[廣告\]/.test(v.title_jp || '');
+
 function loadCatalog() {
   if (existsSync(DATA)) {
     // 2026-12-13: ZH catalog is Jable-only (all MissAV removed). Drop
     // any non-Jable record on load, so a stale videos.json checked
     // into the repo can never reintroduce MissAV into the parts.
+    // 2026-12-13: also drop ad videos ([廣告] titles) on load.
     const all = loadJson(DATA, []);
-    return all.filter((v) => v.source === 'jable');
+    return all.filter((v) => v.source === 'jable' && !isAd(v));
   }
   const out = [];
   try {
     const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
     for (const f of files) out.push(...loadJson(join(ROOT, 'data', 'parts', f), []));
   } catch {}
-  return out.filter((v) => v.source === 'jable');
+  return out.filter((v) => v.source === 'jable' && !isAd(v));
 }
 
 function hmsToSec(s) {
@@ -225,7 +231,11 @@ function parseDetail(html, slug) {
   const tail = titleZh.split(/\s+/).pop();
   if (tail && tail !== titleZh) { actress = tail; titleZh = titleZh.slice(0, -tail.length).trim(); }
   else actress = kwActress;
-  const genres = [...new Set(['中文字幕', ...cats, ...tags])];
+  // Genres are the detail page's own categories + tags, verbatim.
+  // (2026-12-13: NO '中文字幕' injection any more — the old injection
+  // made every record look subtitled and defeated the section check
+  // below, letting unsubtitled videos into the ZH catalog.)
+  const genres = [...new Set([...cats, ...tags])];
   const coverOk = cover && !/placeholder|logo/i.test(cover);
   return {
     code,
@@ -306,6 +316,7 @@ async function main() {
     const byCode = new Map(fresh.map((v) => [normCode(v.code), v]));
     let added = 0, replaced = 0, refreshed = 0;
     for (const d of journal) {
+      if (isAd(d)) continue; // never re-add an ad video (2026-12-13)
       const r = mergeRecord(byCode, d);
       if (r === 'added') added++;
       else if (r === 'replaced') replaced++;
@@ -367,12 +378,15 @@ async function main() {
       if (!existing || existing.source !== 'jable') toDetail.push(c);
       else if (!existing.cover_url && c.cover_thumb) existing.cover_url = c.cover_thumb;
       else if (existing.duration_sec == null && c.duration_text) existing.duration_sec = hmsToSec(c.duration_text);
-      // Re-fetch Jable records whose stream is missing or expired:
-      // the stored m3u8 token lives only ~3h, so daily re-syncs must
-      // refresh streams, not just add new videos.
+      // Re-fetch Jable records whose stream is missing, expired, or
+      // about to expire: the stored m3u8 token lives only ~3h, and a
+      // token with 10 minutes left is already useless by the time
+      // someone opens the video (DLDSS-566, 2026-12-13). Refresh
+      // anything expiring within 90 minutes so an opened video still
+      // has a live token.
       if (existing && existing.source === 'jable') {
         const exp = existing.stream_expires_at || 0;
-        if (!existing.stream_url || exp * 1000 < Date.now()) {
+        if (!existing.stream_url || exp * 1000 < Date.now() + 90 * 60 * 1000) {
           if (!toDetail.some((t) => t.code === c.code)) toDetail.push(c);
         }
       }
@@ -381,7 +395,7 @@ async function main() {
   }
   console.log(`detail fetches queued: ${toDetail.length} (cap ${MAX_DETAIL}); last page cards: ${lastPageCards}`);
 
-  let done = 0, failed = 0, skippedNoZh = 0, noStream = 0;
+  let done = 0, failed = 0, skippedNoZh = 0, skippedAd = 0, noStream = 0;
   const fetched = []; // parsed Jable records; merged only at the end,
   // onto a freshly reloaded catalog (see below).
   const queue = toDetail.slice(0, MAX_DETAIL);
@@ -393,10 +407,13 @@ async function main() {
         const d = parseDetail(html, card.slug);
         d.duration_sec = hmsToSec(card.duration_text);
         if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
-        // Section check: this video's own categories must include
+        // Ad videos ([廣告] titles) are never collected (2026-12-13).
+        if (isAd(d)) { skippedAd++; done++; continue; }
+        // Section check: this video's own CATEGORIES must include
         // 中文字幕 (it was found in the chinese-subtitle listing, but
-        // trust the detail page, not the listing).
-        if (!d.jcats.includes('中文字幕') && !d.genres.includes('中文字幕')) { skippedNoZh++; done++; continue; }
+        // trust the detail page, not the listing). jcats only — genres
+        // used to be injected with 中文字幕, which defeated this check.
+        if (!d.jcats.includes('中文字幕')) { skippedNoZh++; done++; continue; }
         if (!d.stream_url) noStream++;
         fetched.push(d);
         done++;
@@ -425,6 +442,7 @@ async function main() {
   const freshBy = new Map(fresh.map((v) => [normCode(v.code), v]));
   let added = 0, replaced = 0, refreshed = 0;
   for (const d of fetched) {
+    if (isAd(d)) continue; // belt and braces (worker already skips)
     const r = mergeRecord(freshBy, d);
     if (r === 'added') added++;
     else if (r === 'replaced') replaced++;
@@ -458,7 +476,7 @@ async function main() {
     zs.lastRun = newState.lastRun;
     writeFileSync(ZH_STATE, JSON.stringify(zs, null, 2) + '\n', 'utf8');
   } catch {}
-  console.log(`DONE pages ${startPage}..${endPage}: total=${videos.length} jable=${jableCount} (+${added} new, ${replaced} replaced, ${refreshed} refreshed, ${failed} failed, ${skippedNoZh} skipped-no-zh, ${noStream} no-stream) withStream=${newState.withStream} jableWithStream=${newState.jableWithStream} nextPage=${newState.nextPage} done=${newState.done}`);
+  console.log(`DONE pages ${startPage}..${endPage}: total=${videos.length} jable=${jableCount} (+${added} new, ${replaced} replaced, ${refreshed} refreshed, ${failed} failed, ${skippedNoZh} skipped-no-zh, ${skippedAd} skipped-ad, ${noStream} no-stream) withStream=${newState.withStream} jableWithStream=${newState.jableWithStream} nextPage=${newState.nextPage} done=${newState.done}`);
 }
 
 import { pathToFileURL } from 'node:url';

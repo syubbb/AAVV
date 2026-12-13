@@ -55,6 +55,10 @@ const MAX_DETAIL = Number(process.env.MAX_DETAIL || 1000);
 const CONCURRENCY = Number(process.env.CONCURRENCY || 6);
 const CLEAN = process.env.CLEAN === '1';
 
+// An ad video: Jable marks its own ad slots with "[廣告]" in the
+// title. Titles that merely MENTION 廣告 in the plot are NOT ads.
+const isAd = (v) => /\[廣告\]/.test(v.title_zh || '') || /\[廣告\]/.test(v.title_jp || '');
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function fetchText(url, tries = 3) {
@@ -264,15 +268,16 @@ async function main() {
   let copiedZh = 0;
   const byCode = new Map();
   // Keep Jable records that left the listing (never erase) — unless CLEAN.
+  // Ads are never kept (2026-12-13).
   if (!CLEAN) {
     for (const v of prevEn) {
-      if (v.source === 'jable' && !seen.has(v.code)) byCode.set(v.code, v);
+      if (v.source === 'jable' && !isAd(v) && !seen.has(v.code)) byCode.set(v.code, v);
     }
   }
   const keptStale = byCode.size;
   for (const c of cards) {
     const zhRec = zhByCode.get(c.code);
-    if (zhRec && (zhRec.jcats || []).includes('無碼解放')) {
+    if (zhRec && !isAd(zhRec) && (zhRec.jcats || []).includes('無碼解放')) {
       const prev = prevByCode.get(c.code);
       const rec = { ...zhRec };
       if (prev) { rec.watched = prev.watched; rec.progress_sec = prev.progress_sec; }
@@ -285,7 +290,7 @@ async function main() {
   }
   console.log(`copied from ZH catalog: ${copiedZh}; detail fetches queued: ${toDetail.length} (cap ${MAX_DETAIL}); kept off-listing Jable: ${keptStale}`);
 
-  let done = 0, failed = 0, skippedNotUnc = 0, noStream = 0, added = 0, refreshed = 0;
+  let done = 0, failed = 0, skippedNotUnc = 0, skippedAd = 0, noStream = 0, added = 0, refreshed = 0;
   const queue = toDetail.slice(0, MAX_DETAIL);
   async function worker() {
     while (queue.length) {
@@ -295,6 +300,8 @@ async function main() {
         const d = parseDetail(html, card.slug);
         d.duration_sec = hmsToSec(card.duration_text);
         if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
+        // Ad videos ([廣告] titles) are never collected (2026-12-13).
+        if (isAd(d)) { skippedAd++; done++; continue; }
         // Section check: the detail page itself must list 無碼解放.
         if (!d.jcats.includes('無碼解放') && !d.genres.includes('無碼解放')) { skippedNotUnc++; done++; continue; }
         if (!d.stream_url) noStream++;
@@ -332,7 +339,7 @@ async function main() {
   // Whisper queue source of truth (the runner rebuilds from
   // en-videos.json each pass; this file just mirrors the catalog).
   writeFileSync(EN_QUEUE, JSON.stringify({ updated: new Date().toISOString(), total: videos.length, codes: videos.map((v) => v.code) }, null, 2) + '\n', 'utf8');
-  console.log(`DONE uncensored: total=${videos.length} (withZhSub=${withZhSub}, noZhSub=${videos.length - withZhSub}) copiedZh=${copiedZh} +${added} new ${refreshed} refreshed ${failed} failed ${skippedNotUnc} skipped-not-unc ${noStream} no-stream droppedMissav=${droppedMissav} keptOffListing=${keptStale} pages=${totalPages}`);
+  console.log(`DONE uncensored: total=${videos.length} (withZhSub=${withZhSub}, noZhSub=${videos.length - withZhSub}) copiedZh=${copiedZh} +${added} new ${refreshed} refreshed ${failed} failed ${skippedNotUnc} skipped-not-unc ${skippedAd} skipped-ad ${noStream} no-stream droppedMissav=${droppedMissav} keptOffListing=${keptStale} pages=${totalPages}`);
 }
 
 import { pathToFileURL } from 'node:url';
