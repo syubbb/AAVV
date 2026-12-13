@@ -1,0 +1,73 @@
+{
+ "code": "HMN-605",
+ "method": "whisper-small (faster-whisper, int8, cpu, greedy beam=1, vad) ja -> bing ja->zh-Hant",
+ "model": "small",
+ "audio_sec": 59.8613125,
+ "transcribe_sec": 28.3,
+ "rtf": 2.11,
+ "translation_sec": 3.7,
+ "coverage": {
+  "start": 0.0,
+  "end": 59.8613125,
+  "duration_sec": 59.8613125
+ },
+ "notes": "long_span cues keep true spans; density<0.2 long_span cues are filler over non-dialogue audio and are excluded from the .srt (see density flag).",
+ "cues": [
+  {
+   "start": 20.66,
+   "end": 21.76,
+   "ja": "先生、さようなら。",
+   "zh": "老師，再見。",
+   "density": 8.182,
+   "long_span": false
+  },
+  {
+   "start": 21.76,
+   "end": 22.8,
+   "ja": "お、早く帰れよ。",
+   "zh": "喔，快點回去吧。",
+   "density": 7.692,
+   "long_span": false
+  },
+  {
+   "start": 23.3,
+   "end": 23.8,
+   "ja": "はい。",
+   "zh": "好的。",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 34.82,
+   "end": 35.92,
+   "ja": "先生、さようなら。",
+   "zh": "老師，再見。",
+   "density": 8.182,
+   "long_span": false
+  },
+  {
+   "start": 35.92,
+   "end": 37.42,
+   "ja": "はい、さようなら。",
+   "zh": "好的，再見。",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 39.01,
+   "end": 41.01,
+   "ja": "ちょっと、俺、でご掃除んな。",
+   "zh": "等一下，我來打掃。",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 41.01,
+   "end": 42.26,
+   "ja": "お、はい。",
+   "zh": "喔、好的。",
+   "density": 4.0,
+   "long_span": false
+  }
+ ]
+}

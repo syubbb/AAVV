@@ -6,9 +6,12 @@
 // player, long-press preview and watched/progress records are all
 // per-section (watched/progress live in separate localStorage keys).
 // English subtitles are burned into the video frames — there is no
-// subtitle file, so Chinese subtitles come from OCR: scripts/ocr-subs.py
-// reads the burned-in English text off the frames, translates it, and
-// the player overlays the Chinese text (data/en-subs/<code>.json).
+// subtitle file, so Chinese subtitles come from Whisper first:
+// ~/whisper-work/whisper-batch.sh listens to the Japanese audio
+// (faster-whisper small) and translates ja->zh-Hant, saved as
+// data/en-subs/<code>-whisper.json (full film). The player overlays
+// those cues, and fills gaps from the OCR file data/en-subs/<code>.json
+// (scripts/ocr-subs.py reads burned-in English off the frames).
 // Videos without a subs file yet show the honest note instead.
 'use strict';
 
@@ -26,7 +29,7 @@ try {
   const saved = localStorage.getItem(LS_SECTION);
   if (saved === 'en' || saved === 'zh') section = saved;
 } catch (e) { /* private mode: stay on zh */ }
-function siteTitle() { return section === 'en' ? '成人英文影片' : '成人中文影片'; }
+function siteTitle() { return section === 'en' ? '成人無字幕影片' : '成人中文影片'; }
 
 const catalogs = { zh: [], en: [] };
 const manifestUpdatedBy = { zh: null, en: null };
@@ -396,7 +399,13 @@ function openVideo(code, opts = {}) {
   // translation is the OCR overlay (loaded by loadSubs below) when a
   // subs file exists for this video, otherwise the note underneath
   // says so plainly. No fake "translated subtitle" is ever shown.
+  // No-subtitle videos (plain version, no burned-in subs at all) get
+  // their own honest note: Chinese subs come from Whisper listening
+  // to the Japanese audio, still in queue — never "only English subs".
+  const isPlain = v.version === 'none' || (v.source_url && !/-(chinese|english)-subtitle/i.test(v.source_url));
   $('pSubNote').hidden = section !== 'en';
+  if (section === 'en' && isPlain) $('pSubNote').textContent = '此片沒有字幕（原音日語），中文字幕以 Whisper 聽打日語原音製作中，尚未完成前只有原音。';
+  else if (section === 'en') $('pSubNote').textContent = '無字幕區英文字幕燒在畫面裡，中文字幕以 Whisper 聽打日語原音翻譯疊加顯示（部分輔以 OCR 翻譯畫面英文字幕）；尚未製作中文字幕的影片仍只有英文字幕。';
   loadSubs(v);
   const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
@@ -449,9 +458,16 @@ function updateWatchedBtn() {
   $('watchedBtn').textContent = current && watchedSet.has(current.code) ? '標記為未看' : '標記為已看';
 }
 
-// ---------- Chinese subtitle overlay (OCR translation, EN only) ----------
-// Subs files are per-video JSON produced by scripts/ocr-subs.py:
-// data/en-subs/<slug>.json { cues: [{start, end, en, zh}] }.
+// ---------- Chinese subtitle overlay (Whisper first, OCR fills gaps, EN only) ----------
+// Subs files are per-video JSON:
+//   Whisper: data/en-subs/<slug>-whisper.json { cues: [{start, end, ja, zh, density, long_span}] }
+//     from ~/whisper-work/whisper-batch.sh (full film).
+//   OCR: data/en-subs/<slug>.json { cues: [{start, end, en, zh}] }
+//     from scripts/ocr-subs.py (burned-in English off the frames).
+// loadSubs merges them: Whisper cues first (filler excluded, see
+// isWhisperFiller), OCR cues only where Whisper has none. The DOM
+// overlay and the fullscreen native VTT track are built from the same
+// merged list, so they never disagree.
 // The overlay sits at the bottom of the video frame, over the burned-in
 // English subtitle band, so the Chinese text covers it. Size persists
 // (localStorage) and applies in fullscreen too (fullscreen shows the
@@ -555,6 +571,35 @@ function attachSubTrack(cues) {
 video.addEventListener('webkitbeginfullscreen', syncSubTrackMode);
 video.addEventListener('webkitendfullscreen', syncSubTrackMode);
 document.addEventListener('fullscreenchange', syncSubTrackMode);
+// Fetch one subs doc; null when missing/invalid (a 404 is normal:
+// that route simply has not done this video yet).
+async function fetchSubsDoc(name) {
+  try {
+    const r = await fetch(`data/en-subs/${name}.json`);
+    if (!r.ok) return null;
+    const doc = await r.json();
+    return Array.isArray(doc.cues) && doc.cues.length ? doc : null;
+  } catch (e) { return null; }
+}
+// Whisper filler: long cues stretched over non-dialogue audio
+// (over 12s at under 0.5 chars/s) are hallucinated filler — the same
+// rule postprocess.py uses for the .srt. They stay in the JSON flagged
+// long_span/density but are NEVER shown, overlaid, or put in the
+// native track.
+function isWhisperFiller(c) {
+  if (!c.long_span || typeof c.density !== 'number') return false;
+  return (c.end - c.start) > 12 && c.density < 0.5;
+}
+// An OCR cue whose English source is mostly CJK is a misread
+// Japanese line (dual-subtitle videos burn Japanese + English into
+// the frames), not an English subtitle — never let it fill a gap.
+// Whisper cues are exempt: their source field is Japanese by design.
+function isMostlyCjk(s) {
+  const t = String(s || '');
+  if (!t) return false;
+  const m = t.match(/[\u3040-\u30ff\u4e00-\u9fff]/g);
+  return !!m && m.length / t.length > 0.3;
+}
 async function loadSubs(v) {
   subCues = null;
   subOverlay.hidden = true;
@@ -562,23 +607,37 @@ async function loadSubs(v) {
   video.querySelectorAll('track[data-aavv-sub]').forEach((tr) => tr.remove());
   if (section !== 'en') return;
   const slug = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
-  try {
-    const r = await fetch(`data/en-subs/${slug}.json`);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const doc = await r.json();
-    if (!Array.isArray(doc.cues) || !doc.cues.length) return;
-    if (!current || current.code !== v.code) return; // user already moved on
-    subCues = doc.cues;
-    subRow.hidden = false;
-    const cov = doc.coverage ? `（${fmtHMS(doc.coverage.start)}–${fmtHMS(doc.coverage.end)}）` : '';
-    const partial = (doc.coverage && v.duration_sec && doc.coverage.end < v.duration_sec - 60) ? ' · 全片製作中' : '';
-    const untranslated = doc.cues.filter((c) => !c.zh).length;
-    subInfo.textContent = `OCR 翻譯 · ${doc.cues.length} 句${cov}${partial}${untranslated ? ` · ${untranslated} 句未翻` : ''}`;
-    $('pSubNote').hidden = true; // this video has Chinese subs now
-    attachSubTrack(doc.cues);
-    applySubPrefs();
-    renderSubs();
-  } catch (e) { /* no subs file yet: the note under the player says so */ }
+  // Whisper first (full film), OCR fills gaps it missed. Fetched in
+  // parallel; the merge below is the only place cues are combined, so
+  // the overlay and the fullscreen native track always show the same
+  // lines.
+  const [wDoc, oDoc] = await Promise.all([
+    fetchSubsDoc(`${slug}-whisper`), fetchSubsDoc(slug),
+  ]);
+  if (!current || current.code !== v.code) return; // user already moved on
+  const wCues = (wDoc ? wDoc.cues : []).filter((c) => c.zh && !isWhisperFiller(c));
+  // OCR cues only where Whisper has no cue at all (no time overlap),
+  // so no line is ever shown twice. An OCR cue overlapping only an
+  // excluded filler span still counts — it carries real burned-in
+  // dialogue, not a guess.
+  const oCues = (oDoc ? oDoc.cues : []).filter((c) => c.zh && !isMostlyCjk(c.en) &&
+    !wCues.some((w) => c.start < w.end && w.start < c.end));
+  const cues = [...wCues, ...oCues].sort((a, b) => a.start - b.start);
+  if (!cues.length) return; // no subs file yet: the note under the player says so
+  const doc = wDoc || oDoc; // coverage follows the primary source
+  subCues = cues;
+  subRow.hidden = false;
+  const cov = doc.coverage ? `（${fmtHMS(doc.coverage.start)}–${fmtHMS(doc.coverage.end)}）` : '';
+  const partial = (doc.coverage && v.duration_sec && doc.coverage.end < v.duration_sec - 60) ? ' · 全片製作中' : '';
+  const untranslated = (wDoc ? wDoc.cues : []).filter((c) => !c.zh && !isWhisperFiller(c)).length
+    + (oDoc ? oDoc.cues : []).filter((c) => !c.zh && !wCues.some((w) => c.start < w.end && w.start < c.end)).length;
+  const method = wDoc ? 'Whisper 聽打' : 'OCR 翻譯';
+  const gapFill = oCues.length ? ` · OCR 補 ${oCues.length} 句` : '';
+  subInfo.textContent = `${method} · ${cues.length} 句${cov}${partial}${gapFill}${untranslated ? ` · ${untranslated} 句未翻` : ''}`;
+  $('pSubNote').hidden = true; // this video has Chinese subs now
+  attachSubTrack(cues);
+  applySubPrefs();
+  renderSubs();
 }
 function renderSubs() {
   if (!subCues || !subOn || !current) { subOverlay.hidden = true; return; }
@@ -669,9 +728,13 @@ function extractStream(html) {
 function detailSlug(v) {
   // Full detail slug including the section suffix, e.g.
   // "ebwh-365-english-subtitle" or "ipzz-997-chinese-subtitle".
+  // No-subtitle videos have no suffix: their detail page is the
+  // plain slug (NOT the -english-subtitle page, which 404s for them).
   if (v.source_url) {
     const m = v.source_url.match(/\/([a-z0-9]+-\d+)-(chinese|english)-subtitle/i);
     if (m) return `${m[1]}-${m[2].toLowerCase()}-subtitle`;
+    const plain = v.source_url.match(/\/([a-z0-9][a-z0-9\-_]*)\/?$/i);
+    if (plain) return plain[1].toLowerCase();
   }
   const base = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
   return section === 'en' ? `${base}-english-subtitle` : `${base}-chinese-subtitle`;
@@ -1364,7 +1427,7 @@ async function loadCatalog() {
   }
 }
 
-// ---------- Section switch: 中文區 / 英文區 ----------
+// ---------- Section switch: 中文區 / 無字幕區 ----------
 // Everything follows the section: list, search, filters, sort, paging,
 // Load More, player, long-press preview and watched/progress records.
 // Filters reset on switch (each section starts unfiltered); the two

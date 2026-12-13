@@ -7,6 +7,22 @@
 # (data/en-subs/<slug>.json). No video is left without subtitles on
 # purpose — videos without a subs file yet are just not done yet.
 #
+# EXCEPTION — no-subtitle videos (2026-12-13): a plain-version video
+# (version 'none', sub_source 'whisper') has NO burned-in subtitles
+# to OCR, so this runner SKIPS them (OCR would burn hours and find
+# nothing). Their Chinese subtitles come from Whisper speech-to-text
+# on the Japanese original audio.
+#
+# WHISPER IS NOW PRIMARY (2026-12-13): Whisper (~/whisper-work/
+# whisper-batch.sh, driven by scripts/whisper-queue.sh, ONE worker,
+# sequential) is the primary subtitle route for the WHOLE English
+# section — ~37 min/film vs 2.7-3.5h for OCR — because it listens to
+# the Japanese audio and needs no burned-in subtitles. OCR continues
+# as a parallel complement: the player prefers Whisper cues and fills
+# gaps from OCR. This runner therefore also SKIPS any video with a
+# complete Whisper file (<slug>-whisper.json, coverage >= 95%) so the
+# two routes never redo each other's finished work.
+#
 # This runner is resumable and continuous: it walks data/en-videos.json
 # newest-first, skips videos that already have a complete subs file
 # (coverage end >= 95% of duration), and OCRs the rest one by one,
@@ -42,6 +58,10 @@ subs_dir = os.path.join(os.path.dirname(cat_path), 'en-subs')
 for i, v in enumerate(cat):
     if i % workers != idx:
         continue
+    # No-subtitle videos have nothing burned-in to OCR; they belong
+    # to the Whisper queue (data/en-whisper-queue.json), not this one.
+    if v.get('version') == 'none' or v.get('sub_source') == 'whisper':
+        continue
     slug = v['code'].lower()
     out = os.path.join(subs_dir, slug + '.json')
     done = False
@@ -54,6 +74,22 @@ for i, v in enumerate(cat):
                 done = True
         except Exception:
             pass
+    # Complete Whisper subs -> done too (Whisper is the primary route
+    # now; never redo its finished work by the slower OCR route).
+    # Whisper completeness is judged against the file's OWN audio
+    # length (coverage.duration_sec): some streams end early (e.g.
+    # HMN-605: 75s video, audio ends at 60s).
+    if not done:
+        wout = os.path.join(subs_dir, slug + '-whisper.json')
+        if os.path.exists(wout):
+            try:
+                d = json.load(open(wout))
+                cov = d.get('coverage', {})
+                dur = cov.get('duration_sec') or cov.get('end', 0) or 0
+                if d.get('cues') and cov.get('end', 0) >= 0.95 * (dur or cov.get('end', 0)):
+                    done = True
+            except Exception:
+                pass
     if not done:
         print(v['code'])
 PYEOF

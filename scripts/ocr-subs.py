@@ -9,8 +9,16 @@ Pipeline (proofed on EBWH-365):
   3. White-pixel gate: bands with almost no bright pixels have no
      subtitle (validated: subtitle frames >= 0.3% white, blank <= 0.01%).
   4. Near-identical band to the previous frame -> reuse its text (safe:
-     same pixels => same subtitle). Otherwise RapidOCR the band at 2x
-     (best spacing accuracy in benchmarks).
+     same pixels => same subtitle). Dedup compares ONLY the binarised
+     white-text mask (block-max pooled to 128x13): brightness / JPEG
+     noise no longer re-triggers OCR, so calls drop ~2x (EBWH-365
+     first 600s: 296 -> ~132). Dual-subtitle videos (Japanese +
+     English burned in) are handled at the OCR-box level: only
+     Latin-dominant boxes are kept, so a misread Japanese line never
+     joins the English cue. Single-sample accuracy is lower, so a
+     low-confidence / garbled Latin result is re-OCR'd at 3x upscale
+     and the better result kept; a frame whose source OCR was
+     unreliable is never reused by dedup.
   5. Merge consecutive frames with identical text into cues.
   6. Translate unique English lines to Traditional Chinese with Bing
      (translators lib; Google is 429-blocked from this host, MyMemory
@@ -66,6 +74,11 @@ def fetch_text(url, timeout=30):
 
 def norm_text(s):
     return re.sub(r'\s+', ' ', (s or '').strip())
+
+
+# Japanese kana / kanji ranges: burned-in Japanese subtitles (and their
+# RapidOCR misreads) live here; burned-in English subtitles do not.
+CJK_RE = re.compile(r'[\u3040-\u30ff\u4e00-\u9fff]')
 
 
 def main():
@@ -194,17 +207,74 @@ def main():
         os.path.join(framedir, 'f%05d.jpg'),
     ], check=True)
 
-    # --- 4. OCR with white gate + near-identical reuse ---
+    # --- 4. OCR with white gate + binary-mask dedup + re-OCR safety net ---
     from PIL import Image
     import numpy as np
     from rapidocr_onnxruntime import RapidOCR
     eng = RapidOCR()
+
+    def band_mask(band, cols=128, rows=13):
+        # Binarised white-text mask, block-max pooled to rows x cols.
+        # Block-max (not bilinear grey) is what makes dedup tolerant:
+        # a 1-2px shift or JPEG brightness noise leaves the mask
+        # (near-)identical, while any real text change flips cells.
+        a = np.asarray(band).astype(int)
+        white = ((a > 210).all(axis=2)).astype(np.uint8)
+        h, w = white.shape
+        bh, bw = h // rows, w // cols
+        return white[:bh * rows, :bw * cols].reshape(rows, bh, cols, bw).max(axis=(1, 3))
+
+    def ocr_band(band, scale):
+        # Returns (text, mean_prob). RapidOCR gives a per-box score;
+        # mean prob is the confidence signal for the safety net.
+        # Dual-subtitle videos burn Japanese + English into the frames
+        # and the band catches both: keep only Latin-dominant boxes.
+        # A box that is mostly CJK is a misread Japanese line, not an
+        # English subtitle — joining it in poisons the cue (and its
+        # translation). A frame with no Latin box at all has no English
+        # subtitle in the band this second: return '' (not garbage).
+        w, h = band.size
+        up = band.resize((w * scale, h * scale))
+        res, _ = eng(up)
+        if not res:
+            return '', 1.0
+        kept = []
+        for x in res:
+            txt = x[1] or ''
+            if not txt:
+                continue
+            cjk = len(CJK_RE.findall(txt))
+            if cjk / max(1, len(txt)) >= 0.3:
+                continue
+            kept.append(x)
+        if not kept:
+            return '', 1.0
+        text = norm_text(' '.join(x[1] for x in kept))
+        probs = [float(x[2]) for x in kept if len(x) > 2]
+        return text, (sum(probs) / len(probs) if probs else 1.0)
+
+    def looks_garbled(text, mean_prob):
+        # Single-sample OCR misreads are the price of mask dedup, so
+        # catch them here instead of baking them into the subtitles.
+        # (CJK misreads are already removed by ocr_band's box filter,
+        # so this only judges the remaining Latin text.)
+        if not text:
+            return False
+        if mean_prob < 0.65:
+            return True
+        if re.search(r'(.)\1{3,}', text):  # 4+ repeated char, e.g. 'aaaa'
+            return True
+        return False
+
     files = sorted(f for f in os.listdir(framedir) if re.match(r'^f\d{5}\.jpg$', f))
     print(f'{len(files)} frames to scan')
     frame_text = {}  # abs second -> text ('' = no subtitle)
     ocr_calls = 0
-    prev_sig = None
+    reocr_calls = 0
+    mask_hits = 0
+    prev_mask = None
     prev_text = ''
+    prev_reliable = False
     for i, fn in enumerate(files):
         sec = args.start + i * step
         im = Image.open(os.path.join(framedir, fn)).convert('RGB')
@@ -215,25 +285,32 @@ def main():
         white_frac = ((a > 210).all(axis=2)).mean()
         if white_frac < 0.001:
             frame_text[sec] = ''
-            prev_sig = None
+            prev_mask = None
             prev_text = ''
+            prev_reliable = False
             continue
-        small = np.asarray(band.resize((128, 13)).convert('L')).astype(int)
-        if prev_sig is not None:
-            dist = float(np.abs(small - prev_sig).mean())
-            if dist < 1.0:
+        mask = band_mask(band)
+        if prev_mask is not None and prev_reliable:
+            diff = float((mask != prev_mask).mean())
+            if diff < 0.02:  # >98% of mask cells identical -> same subtitle
                 frame_text[sec] = prev_text
+                mask_hits += 1
                 continue
-        up = band.resize((w * 2, (h - y0) * 2))
-        res, _ = eng(up)
+        text, prob = ocr_band(band, 2)
         ocr_calls += 1
-        text = norm_text(' '.join(x[1] for x in res)) if res else ''
+        if looks_garbled(text, prob):
+            # Safety net: re-OCR at 3x, keep the higher-confidence result.
+            text2, prob2 = ocr_band(band, 3)
+            reocr_calls += 1
+            if text2 and (prob2 > prob or not text):
+                text, prob = text2, prob2
         frame_text[sec] = text
-        prev_sig = small
+        prev_mask = mask
         prev_text = text
+        prev_reliable = not looks_garbled(text, prob)
         if (i + 1) % 100 == 0:
-            print(f'  scanned {i + 1}/{len(files)} ocr_calls={ocr_calls} elapsed={time.time() - t0:.0f}s', flush=True)
-    print(f'OCR done: {ocr_calls} calls for {len(files)} frames, elapsed={time.time() - t0:.0f}s')
+            print(f'  scanned {i + 1}/{len(files)} ocr_calls={ocr_calls} reocr={reocr_calls} mask_hits={mask_hits} elapsed={time.time() - t0:.0f}s', flush=True)
+    print(f'OCR done: {ocr_calls} calls (+{reocr_calls} re-OCR) for {len(files)} frames, mask dedup reused {mask_hits}, elapsed={time.time() - t0:.0f}s')
 
     # --- 5. merge into cues ---
     cues = []

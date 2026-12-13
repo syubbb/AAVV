@@ -1,0 +1,2801 @@
+{
+ "code": "EBWH-365",
+ "method": "whisper-small (faster-whisper, int8, cpu, greedy beam=1, vad) ja -> bing ja->zh-Hant",
+ "model": "small",
+ "audio_sec": 7091.904,
+ "transcribe_sec": 1631.1,
+ "rtf": 4.35,
+ "translation_sec": 58.0,
+ "coverage": {
+  "start": 0.0,
+  "end": 7091.904,
+  "duration_sec": 7096
+ },
+ "notes": "long_span cues keep true spans; density<0.2 long_span cues are filler over non-dialogue audio and are excluded from the .srt (see density flag).",
+ "cues": [
+  {
+   "start": 0.69,
+   "end": 14.5,
+   "ja": "うーん 楽しいか",
+   "zh": "嗯……好玩嗎",
+   "density": 0.579,
+   "long_span": true
+  },
+  {
+   "start": 14.5,
+   "end": 15.7,
+   "ja": "待ち休み",
+   "zh": "等休息",
+   "density": 3.333,
+   "long_span": false
+  },
+  {
+   "start": 15.7,
+   "end": 20.78,
+   "ja": "俺は今 友ばたらきで忙しい兄貴夫婦の家で",
+   "zh": "我現在在朋友家的兄弟夫婦忙著工作",
+   "density": 3.937,
+   "long_span": false
+  },
+  {
+   "start": 20.78,
+   "end": 23.0,
+   "ja": "子供の面倒を見てい",
+   "zh": "照顧孩子的事情",
+   "density": 4.054,
+   "long_span": false
+  },
+  {
+   "start": 23.0,
+   "end": 29.57,
+   "ja": "弟の奥さんが三急からエステの仕事に復帰して",
+   "zh": "我弟弟的妻子從急診回到美容院工作",
+   "density": 3.196,
+   "long_span": false
+  },
+  {
+   "start": 29.57,
+   "end": 31.83,
+   "ja": "まだ預けるのも不安だからと",
+   "zh": "因為還是有點不安而託付別人  ",
+   "density": 5.752,
+   "long_span": false
+  },
+  {
+   "start": 31.83,
+   "end": 33.97,
+   "ja": "俺が見ることになった鳥",
+   "zh": "最後成了我觀看的鳥",
+   "density": 5.14,
+   "long_span": false
+  },
+  {
+   "start": 33.97,
+   "end": 39.39,
+   "ja": "おかえりなさい",
+   "zh": "歡迎回來",
+   "density": 1.292,
+   "long_span": false
+  },
+  {
+   "start": 39.39,
+   "end": 43.7,
+   "ja": "はい じゃあ",
+   "zh": "好，那麼",
+   "density": 1.392,
+   "long_span": false
+  },
+  {
+   "start": 43.7,
+   "end": 49.62,
+   "ja": "一日会にしてたかな",
+   "zh": "不知道是否整天都在一起。",
+   "density": 1.52,
+   "long_span": false
+  },
+  {
+   "start": 49.62,
+   "end": 54.29,
+   "ja": "さっきちょっと泣いてましたけど、今はもう大丈夫です。",
+   "zh": "剛才有稍微哭了一下，不過現在已經沒事了。",
+   "density": 5.567,
+   "long_span": false
+  },
+  {
+   "start": 54.29,
+   "end": 57.29,
+   "ja": "そっか、ありがとうね。",
+   "zh": "是嗎，謝謝你呢。",
+   "density": 3.667,
+   "long_span": false
+  },
+  {
+   "start": 57.29,
+   "end": 65.02,
+   "ja": "やっといい子にしてたかな?",
+   "zh": "終於乖了嗎？",
+   "density": 1.682,
+   "long_span": false
+  },
+  {
+   "start": 65.02,
+   "end": 67.02,
+   "ja": "あ、またそう。",
+   "zh": "啊，又是這樣。",
+   "density": 3.5,
+   "long_span": false
+  },
+  {
+   "start": 67.02,
+   "end": 69.31,
+   "ja": "ありがとうね。",
+   "zh": "謝謝你呢。",
+   "density": 3.057,
+   "long_span": false
+  },
+  {
+   "start": 71.17,
+   "end": 73.17,
+   "ja": "兄貴の奥さん、ふみかさん。",
+   "zh": "兄長的太太，文香小姐。  ",
+   "density": 6.5,
+   "long_span": false
+  },
+  {
+   "start": 73.17,
+   "end": 75.17,
+   "ja": "帰ってきたよ。",
+   "zh": "我回來了。",
+   "density": 3.5,
+   "long_span": false
+  },
+  {
+   "start": 75.17,
+   "end": 79.17,
+   "ja": "優しくて、それでいて、少し抜けてて。",
+   "zh": "溫柔，而且帶點迷糊。  ",
+   "density": 4.5,
+   "long_span": false
+  },
+  {
+   "start": 79.17,
+   "end": 83.64,
+   "ja": "はるとく、本当ありがとうね。",
+   "zh": "春人，真的謝謝你。",
+   "density": 3.132,
+   "long_span": false
+  },
+  {
+   "start": 83.64,
+   "end": 88.0,
+   "ja": "今日ちょっと早く仕事を終われたけど。",
+   "zh": "今天稍微早點結束工作。",
+   "density": 4.128,
+   "long_span": false
+  },
+  {
+   "start": 88.0,
+   "end": 90.0,
+   "ja": "全然大丈夫ですよ。",
+   "zh": "完全沒問題喔。  ",
+   "density": 4.5,
+   "long_span": false
+  },
+  {
+   "start": 90.0,
+   "end": 92.12,
+   "ja": "本当ありがとう。",
+   "zh": "真的謝謝你。",
+   "density": 3.774,
+   "long_span": false
+  },
+  {
+   "start": 92.12,
+   "end": 95.12,
+   "ja": "夏休みなのに、申し訳ない。",
+   "zh": "明明是暑假，真不好意思。  ",
+   "density": 4.333,
+   "long_span": false
+  },
+  {
+   "start": 95.12,
+   "end": 97.12,
+   "ja": "全然もう暇なんで。",
+   "zh": "完全閒得無聊。  ",
+   "density": 4.5,
+   "long_span": false
+  },
+  {
+   "start": 97.12,
+   "end": 99.25,
+   "ja": "無理してない?",
+   "zh": "是不是勉強了?  ",
+   "density": 3.286,
+   "long_span": false
+  },
+  {
+   "start": 99.25,
+   "end": 100.25,
+   "ja": "してないです。",
+   "zh": "沒有做。",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 100.25,
+   "end": 108.17,
+   "ja": "お腹すいてきたかな?",
+   "zh": "該不會開始餓了吧？  ",
+   "density": 1.263,
+   "long_span": false
+  },
+  {
+   "start": 108.17,
+   "end": 125.92,
+   "ja": "お腹すいたんだね。",
+   "zh": "肚子餓了呢。  ",
+   "density": 0.507,
+   "long_span": true
+  },
+  {
+   "start": 125.92,
+   "end": 129.06,
+   "ja": "待っててね。",
+   "zh": "等著我。",
+   "density": 1.911,
+   "long_span": false
+  },
+  {
+   "start": 129.06,
+   "end": 132.06,
+   "ja": "ご飯準備するよ。",
+   "zh": "要準備飯了。",
+   "density": 2.667,
+   "long_span": false
+  },
+  {
+   "start": 132.06,
+   "end": 143.53,
+   "ja": "おっぱい美味しいかな?",
+   "zh": "乳房好吃嗎？  ",
+   "density": 0.959,
+   "long_span": false
+  },
+  {
+   "start": 143.53,
+   "end": 148.74,
+   "ja": "すごい。",
+   "zh": "好厲害好厲害好厲害。",
+   "density": 0.768,
+   "long_span": false
+  },
+  {
+   "start": 148.74,
+   "end": 151.0,
+   "ja": "お腹すいてたんだね。",
+   "zh": "肚子之前餓了呢。  ",
+   "density": 4.425,
+   "long_span": false
+  },
+  {
+   "start": 151.0,
+   "end": 157.22,
+   "ja": "すごい勢いだね。",
+   "zh": "氣勢好旺盛呢。",
+   "density": 1.286,
+   "long_span": false
+  },
+  {
+   "start": 157.22,
+   "end": 162.71,
+   "ja": "おっぱいなくならないよ。",
+   "zh": "乳房不會消失的喔。  ",
+   "density": 2.186,
+   "long_span": false
+  },
+  {
+   "start": 162.71,
+   "end": 170.05,
+   "ja": "おっぱいよく飲むね。",
+   "zh": "乳房喝得真多呢。  ",
+   "density": 1.362,
+   "long_span": false
+  },
+  {
+   "start": 170.05,
+   "end": 178.78,
+   "ja": "はるとく、今日ご飯食べてくよね。",
+   "zh": "春人今天會一起吃飯吧。",
+   "density": 1.833,
+   "long_span": false
+  },
+  {
+   "start": 178.78,
+   "end": 180.78,
+   "ja": "あ、はい。",
+   "zh": "啊，好的。",
+   "density": 2.5,
+   "long_span": false
+  },
+  {
+   "start": 180.78,
+   "end": 184.03,
+   "ja": "俺がいるのに、",
+   "zh": "明明我在這裡，",
+   "density": 2.154,
+   "long_span": false
+  },
+  {
+   "start": 184.03,
+   "end": 187.03,
+   "ja": "そんなこと気にも手ずに住入してる。",
+   "zh": "住進去了也沒在意那些事情。",
+   "density": 5.667,
+   "long_span": false
+  },
+  {
+   "start": 187.03,
+   "end": 201.27,
+   "ja": "こういう人なんだよな、ふみかさんって。",
+   "zh": "就是這種人啊，文香小姐。",
+   "density": 1.334,
+   "long_span": true
+  },
+  {
+   "start": 201.27,
+   "end": 203.27,
+   "ja": "いっぱい食べろ。",
+   "zh": "吃很多。  ",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 204.27,
+   "end": 206.46,
+   "ja": "ハンバーグめっちゃ美味いです。",
+   "zh": "漢堡排超好吃。",
+   "density": 6.849,
+   "long_span": false
+  },
+  {
+   "start": 206.46,
+   "end": 207.46,
+   "ja": "よかった。",
+   "zh": "太好了。",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 207.46,
+   "end": 208.62,
+   "ja": "だろう?",
+   "zh": "是不是?",
+   "density": 3.448,
+   "long_span": false
+  },
+  {
+   "start": 208.62,
+   "end": 211.68,
+   "ja": "美味いんだよな。",
+   "zh": "好美味啊。  ",
+   "density": 2.614,
+   "long_span": false
+  },
+  {
+   "start": 211.68,
+   "end": 215.31,
+   "ja": "あんた好きだもんね、ハンバーグ。",
+   "zh": "你喜歡嘛，漢堡排。",
+   "density": 4.408,
+   "long_span": false
+  },
+  {
+   "start": 215.31,
+   "end": 217.85,
+   "ja": "これ芋の?",
+   "zh": "這是芋頭嗎?",
+   "density": 1.969,
+   "long_span": false
+  },
+  {
+   "start": 217.85,
+   "end": 219.88,
+   "ja": "そう。",
+   "zh": "是的。",
+   "density": 1.478,
+   "long_span": false
+  },
+  {
+   "start": 219.88,
+   "end": 221.88,
+   "ja": "ちょっと作り置きなんだけど。",
+   "zh": "只是稍微準備了一下而已。",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 221.88,
+   "end": 226.08,
+   "ja": "イカとこれ、芋の肉をはしった。",
+   "zh": "魷魚和這個，把馬鈴薯的肉弄了。",
+   "density": 3.571,
+   "long_span": false
+  },
+  {
+   "start": 226.08,
+   "end": 228.3,
+   "ja": "おまえ作ってくれたよね。",
+   "zh": "是你做給我的吧。  ",
+   "density": 5.405,
+   "long_span": false
+  },
+  {
+   "start": 228.3,
+   "end": 230.3,
+   "ja": "そうか、もん。",
+   "zh": "是嗎。",
+   "density": 3.5,
+   "long_span": false
+  },
+  {
+   "start": 230.3,
+   "end": 232.3,
+   "ja": "めっちゃ美味くね。",
+   "zh": "超好吃的吧。  ",
+   "density": 4.5,
+   "long_span": false
+  },
+  {
+   "start": 232.3,
+   "end": 234.36,
+   "ja": "食べてよ。",
+   "zh": "吃吧。",
+   "density": 2.427,
+   "long_span": false
+  },
+  {
+   "start": 234.36,
+   "end": 237.77,
+   "ja": "食べて。",
+   "zh": "吃吧。",
+   "density": 1.173,
+   "long_span": false
+  },
+  {
+   "start": 237.77,
+   "end": 239.77,
+   "ja": "めっちゃしみちゃって美味いです。",
+   "zh": "完全入味了，好好吃喔。  ",
+   "density": 8.0,
+   "long_span": false
+  },
+  {
+   "start": 239.77,
+   "end": 241.8,
+   "ja": "よかった。",
+   "zh": "太好了。",
+   "density": 2.463,
+   "long_span": false
+  },
+  {
+   "start": 241.8,
+   "end": 243.8,
+   "ja": "はるといつもありがとな。",
+   "zh": "春人，平時真的謝謝你。",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 243.8,
+   "end": 246.99,
+   "ja": "いいって。",
+   "zh": "沒關係的。",
+   "density": 1.567,
+   "long_span": false
+  },
+  {
+   "start": 246.99,
+   "end": 248.99,
+   "ja": "といつも助かってる。",
+   "zh": "而且總是受到幫助。",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 248.99,
+   "end": 250.99,
+   "ja": "全然大丈夫です。",
+   "zh": "完全沒問題。  ",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 250.99,
+   "end": 252.99,
+   "ja": "まだ預けるのも、",
+   "zh": "還有託付別人的事情也、  ",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 252.99,
+   "end": 255.99,
+   "ja": "もう少し落ち着いてからもいいかなって。",
+   "zh": "我想再冷靜一點可能也沒關係。  ",
+   "density": 6.333,
+   "long_span": false
+  },
+  {
+   "start": 255.99,
+   "end": 258.28,
+   "ja": "そう。",
+   "zh": "是的。",
+   "density": 1.31,
+   "long_span": false
+  },
+  {
+   "start": 258.28,
+   "end": 260.28,
+   "ja": "まだちょっと不安で、",
+   "zh": "還是有點不安、  ",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 260.28,
+   "end": 265.48,
+   "ja": "ミルクも飲んでくれるんだけどさ、",
+   "zh": "牛奶也會喝的啦。",
+   "density": 3.077,
+   "long_span": false
+  },
+  {
+   "start": 265.48,
+   "end": 268.64,
+   "ja": "結構ムラーって。",
+   "zh": "相當有點火辣。  ",
+   "density": 2.532,
+   "long_span": false
+  },
+  {
+   "start": 268.64,
+   "end": 271.15,
+   "ja": "母乳の方が落ち着くんだろう?",
+   "zh": "母乳的話會比較安穩吧?",
+   "density": 5.578,
+   "long_span": false
+  },
+  {
+   "start": 271.15,
+   "end": 273.82,
+   "ja": "そうなんだよね。",
+   "zh": "就是這樣呢。",
+   "density": 2.996,
+   "long_span": false
+  },
+  {
+   "start": 273.82,
+   "end": 276.68,
+   "ja": "いっぱい出るし、",
+   "zh": "會出很多，  ",
+   "density": 2.797,
+   "long_span": false
+  },
+  {
+   "start": 276.68,
+   "end": 278.68,
+   "ja": "あまり暗いだもんね。",
+   "zh": "太暗了嘛。",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 278.68,
+   "end": 287.16,
+   "ja": "でもさ、途中でちょっとはっちゃって、",
+   "zh": "但是啊，中途稍微失控了一下，",
+   "density": 2.123,
+   "long_span": false
+  },
+  {
+   "start": 288.16,
+   "end": 293.23,
+   "ja": "仕事中に?",
+   "zh": "在工作中嗎?",
+   "density": 0.986,
+   "long_span": false
+  },
+  {
+   "start": 293.23,
+   "end": 295.39,
+   "ja": "ちょっと裏で抜いたりしてた。",
+   "zh": "稍微在背後偷偷做了些。",
+   "density": 6.481,
+   "long_span": false
+  },
+  {
+   "start": 295.39,
+   "end": 297.39,
+   "ja": "大変だな。",
+   "zh": "真不容易啊。",
+   "density": 2.5,
+   "long_span": false
+  },
+  {
+   "start": 297.39,
+   "end": 300.68,
+   "ja": "タイミングがあわないとすぐはっちゃってさ、",
+   "zh": "如果時機不對，很快就亂了。",
+   "density": 6.383,
+   "long_span": false
+  },
+  {
+   "start": 300.68,
+   "end": 302.96,
+   "ja": "大変なんだよね。",
+   "zh": "真的很辛苦呢。",
+   "density": 3.509,
+   "long_span": false
+  },
+  {
+   "start": 302.96,
+   "end": 306.35,
+   "ja": "いや、俺にはわかんないけどさ、",
+   "zh": "不，我不太明白啦，不過嘛，",
+   "density": 4.425,
+   "long_span": false
+  },
+  {
+   "start": 306.35,
+   "end": 309.5,
+   "ja": "ちょっと、",
+   "zh": "一下子、",
+   "density": 1.587,
+   "long_span": false
+  },
+  {
+   "start": 309.5,
+   "end": 314.64,
+   "ja": "まあね、",
+   "zh": "嘛呢、  ",
+   "density": 0.778,
+   "long_span": false
+  },
+  {
+   "start": 314.64,
+   "end": 316.64,
+   "ja": "しみちゃったりして。",
+   "zh": "弄髒了呢。",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 316.64,
+   "end": 339.09,
+   "ja": "いっぱい飲んで大きくなるんだぞ。",
+   "zh": "喝很多就會變大喔。  ",
+   "density": 0.713,
+   "long_span": true
+  },
+  {
+   "start": 339.09,
+   "end": 341.54,
+   "ja": "これ見てると、",
+   "zh": "看著這個的時候，",
+   "density": 2.857,
+   "long_span": false
+  },
+  {
+   "start": 341.54,
+   "end": 343.54,
+   "ja": "どうしても、",
+   "zh": "無論如何，",
+   "density": 3.0,
+   "long_span": false
+  },
+  {
+   "start": 343.54,
+   "end": 354.64,
+   "ja": "この方が頭に浮かぶ赤ちゃんじゃなくて、",
+   "zh": "不是這位浮現在腦海中的寶寶，",
+   "density": 1.712,
+   "long_span": false
+  },
+  {
+   "start": 354.64,
+   "end": 358.21,
+   "ja": "俺がって、",
+   "zh": "說我是，",
+   "density": 1.401,
+   "long_span": false
+  },
+  {
+   "start": 358.21,
+   "end": 379.48,
+   "ja": "何考えてんだよ。",
+   "zh": "你在想什麼啊。",
+   "density": 0.376,
+   "long_span": true
+  },
+  {
+   "start": 379.48,
+   "end": 389.51,
+   "ja": "全然大丈夫ですよ。",
+   "zh": "完全沒問題喔。  ",
+   "density": 0.897,
+   "long_span": false
+  },
+  {
+   "start": 389.51,
+   "end": 391.83,
+   "ja": "何かちゃんとおれしたいなと思ってて。",
+   "zh": "我在想想要好好做點什麼。",
+   "density": 7.759,
+   "long_span": false
+  },
+  {
+   "start": 391.83,
+   "end": 396.93,
+   "ja": "え、",
+   "zh": "咦、",
+   "density": 0.392,
+   "long_span": false
+  },
+  {
+   "start": 396.93,
+   "end": 402.42,
+   "ja": "じゃあ、",
+   "zh": "那麼，",
+   "density": 0.729,
+   "long_span": false
+  },
+  {
+   "start": 402.42,
+   "end": 404.61,
+   "ja": "僕も昨日みたいに",
+   "zh": "我也像昨天那樣  ",
+   "density": 3.653,
+   "long_span": false
+  },
+  {
+   "start": 404.61,
+   "end": 411.99,
+   "ja": "その母乳を…",
+   "zh": "那個母乳…",
+   "density": 0.813,
+   "long_span": false
+  },
+  {
+   "start": 411.99,
+   "end": 413.99,
+   "ja": "あ、なんでないです。",
+   "zh": "啊，為什麼沒有呢。",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 413.99,
+   "end": 419.44,
+   "ja": "あ、ほんとに、",
+   "zh": "啊，真的，",
+   "density": 1.284,
+   "long_span": false
+  },
+  {
+   "start": 419.44,
+   "end": 428.68,
+   "ja": "なんでないです。",
+   "zh": "不是為什麼。",
+   "density": 0.866,
+   "long_span": false
+  },
+  {
+   "start": 428.68,
+   "end": 432.53,
+   "ja": "もう見てたもんね。",
+   "zh": "我已經看過了呢。",
+   "density": 2.338,
+   "long_span": false
+  },
+  {
+   "start": 432.53,
+   "end": 443.46,
+   "ja": "ごめんね。",
+   "zh": "對不起喔。",
+   "density": 0.457,
+   "long_span": false
+  },
+  {
+   "start": 443.46,
+   "end": 444.46,
+   "ja": "どっちをしそう。",
+   "zh": "似乎會選哪個。",
+   "density": 8.0,
+   "long_span": false
+  },
+  {
+   "start": 444.46,
+   "end": 447.74,
+   "ja": "時間経つとすぐ痛くなるし、",
+   "zh": "時間一過就會開始痛",
+   "density": 3.963,
+   "long_span": false
+  },
+  {
+   "start": 447.74,
+   "end": 450.48,
+   "ja": "もうちょっとね、",
+   "zh": "再多一點呢、  ",
+   "density": 2.92,
+   "long_span": false
+  },
+  {
+   "start": 450.48,
+   "end": 456.09,
+   "ja": "うまく飲んでくれるといいんだけどね。",
+   "zh": "希望他能順利地喝下去呢。",
+   "density": 3.209,
+   "long_span": false
+  },
+  {
+   "start": 456.09,
+   "end": 458.41,
+   "ja": "あの、",
+   "zh": "那個、",
+   "density": 1.293,
+   "long_span": false
+  },
+  {
+   "start": 458.41,
+   "end": 460.8,
+   "ja": "それ、そんなに困ってるなら、",
+   "zh": "那個，如果你那麼困擾的話，",
+   "density": 5.858,
+   "long_span": false
+  },
+  {
+   "start": 460.8,
+   "end": 463.92,
+   "ja": "その、",
+   "zh": "那個、",
+   "density": 0.962,
+   "long_span": false
+  },
+  {
+   "start": 463.92,
+   "end": 472.16,
+   "ja": "ぼ、ぼ、ぼくが…",
+   "zh": "我、我、我…",
+   "density": 0.971,
+   "long_span": false
+  },
+  {
+   "start": 472.16,
+   "end": 474.16,
+   "ja": "いや、その、",
+   "zh": "嗯，那個，",
+   "density": 3.0,
+   "long_span": false
+  },
+  {
+   "start": 474.16,
+   "end": 476.16,
+   "ja": "困ってるなら、その、",
+   "zh": "如果困擾的話，那個，  ",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 476.16,
+   "end": 491.44,
+   "ja": "ぼ、ぼくで良ければって思って。",
+   "zh": "如果、如果可以的話我也願意。  ",
+   "density": 0.982,
+   "long_span": true
+  },
+  {
+   "start": 491.44,
+   "end": 562.52,
+   "ja": "え、なります。",
+   "zh": "嗯，會的。",
+   "density": 0.098,
+   "long_span": true
+  },
+  {
+   "start": 562.52,
+   "end": 708.08,
+   "ja": "お願いしちゃおうかな。",
+   "zh": "我想要拜託你了呢。",
+   "density": 0.076,
+   "long_span": true
+  },
+  {
+   "start": 708.08,
+   "end": 731.77,
+   "ja": "強くす、ついてる?",
+   "zh": "堅強些，好嗎?",
+   "density": 0.38,
+   "long_span": true
+  },
+  {
+   "start": 731.77,
+   "end": 758.6,
+   "ja": "なんで、発電。",
+   "zh": "為什麼，發電。",
+   "density": 0.261,
+   "long_span": true
+  },
+  {
+   "start": 758.6,
+   "end": 770.68,
+   "ja": "なんで、すごい、すごい。",
+   "zh": "為什麼，太厲害了，太厲害了。",
+   "density": 0.993,
+   "long_span": true
+  },
+  {
+   "start": 770.68,
+   "end": 773.8,
+   "ja": "本人、本人出てきてる。",
+   "zh": "本人，本人出來了。",
+   "density": 3.526,
+   "long_span": false
+  },
+  {
+   "start": 773.8,
+   "end": 786.52,
+   "ja": "こ、",
+   "zh": "這、這、這、",
+   "density": 0.157,
+   "long_span": true
+  },
+  {
+   "start": 786.52,
+   "end": 788.68,
+   "ja": "ごめんなさい、つ、つい。",
+   "zh": "對不起，不、不小心。",
+   "density": 5.556,
+   "long_span": false
+  },
+  {
+   "start": 788.68,
+   "end": 793.5,
+   "ja": "もう、もう、中に無いすぎて。",
+   "zh": "已經、已經裡面不太夠了。  ",
+   "density": 2.905,
+   "long_span": false
+  },
+  {
+   "start": 793.5,
+   "end": 807.4,
+   "ja": "やっぱ、ぼく帰りました。",
+   "zh": "果然，我回去了。",
+   "density": 0.863,
+   "long_span": true
+  },
+  {
+   "start": 807.4,
+   "end": 845.56,
+   "ja": "やっぱり、やっぱり頑張んでいけない。",
+   "zh": "果然，果然還是無法努力下去。",
+   "density": 0.472,
+   "long_span": true
+  },
+  {
+   "start": 845.56,
+   "end": 847.56,
+   "ja": "ちょっと、",
+   "zh": "一下子、",
+   "density": 2.5,
+   "long_span": false
+  },
+  {
+   "start": 847.56,
+   "end": 858.11,
+   "ja": "兄貴の音比べて、",
+   "zh": "比起兄長，  ",
+   "density": 0.758,
+   "long_span": false
+  },
+  {
+   "start": 858.11,
+   "end": 864.24,
+   "ja": "どうですか?",
+   "zh": "怎麼樣呢？",
+   "density": 0.979,
+   "long_span": false
+  },
+  {
+   "start": 864.24,
+   "end": 867.26,
+   "ja": "気持ちいいって言うから。",
+   "zh": "因為說好舒服。  ",
+   "density": 3.974,
+   "long_span": false
+  },
+  {
+   "start": 867.26,
+   "end": 878.7,
+   "ja": "気持ちいいって言うから、",
+   "zh": "因為說好舒服，  ",
+   "density": 1.049,
+   "long_span": false
+  },
+  {
+   "start": 878.7,
+   "end": 882.59,
+   "ja": "いっぱい炊いてるな。",
+   "zh": "煮得很多呢。  ",
+   "density": 2.571,
+   "long_span": false
+  },
+  {
+   "start": 882.59,
+   "end": 920.72,
+   "ja": "炊いてるって言って、",
+   "zh": "說在煮飯，  ",
+   "density": 0.262,
+   "long_span": true
+  },
+  {
+   "start": 920.72,
+   "end": 927.29,
+   "ja": "あんなにくねくねさせて、",
+   "zh": "明明讓你那麼扭動，",
+   "density": 1.826,
+   "long_span": false
+  },
+  {
+   "start": 927.29,
+   "end": 1262.19,
+   "ja": "作れてみて。",
+   "zh": "試著做看看。",
+   "density": 0.018,
+   "long_span": true
+  },
+  {
+   "start": 1262.19,
+   "end": 1274.72,
+   "ja": "わー、すごい。",
+   "zh": "哇，好厲害。",
+   "density": 0.559,
+   "long_span": true
+  },
+  {
+   "start": 1274.72,
+   "end": 1713.2,
+   "ja": "いっぱいな、いっぱい炊います。",
+   "zh": "很多啊，煮得很多。  ",
+   "density": 0.034,
+   "long_span": true
+  },
+  {
+   "start": 1713.2,
+   "end": 1903.84,
+   "ja": "いっぱい飲みよう。",
+   "zh": "來喝很多吧。  ",
+   "density": 0.047,
+   "long_span": true
+  },
+  {
+   "start": 1903.84,
+   "end": 1905.96,
+   "ja": "兄貴の奥さんなのに、",
+   "zh": "明明是兄長的太太，  ",
+   "density": 4.717,
+   "long_span": false
+  },
+  {
+   "start": 1905.96,
+   "end": 1908.0,
+   "ja": "そんなのわかってるのに、",
+   "zh": "明明知道那個的，",
+   "density": 5.882,
+   "long_span": false
+  },
+  {
+   "start": 1908.0,
+   "end": 1952.11,
+   "ja": "やめられなかった。",
+   "zh": "停不下來。",
+   "density": 0.204,
+   "long_span": true
+  },
+  {
+   "start": 1952.11,
+   "end": 1957.47,
+   "ja": "よしよし。",
+   "zh": "好好。",
+   "density": 0.933,
+   "long_span": false
+  },
+  {
+   "start": 1957.47,
+   "end": 1961.32,
+   "ja": "あれからずっと、",
+   "zh": "從那之後一直，",
+   "density": 2.078,
+   "long_span": false
+  },
+  {
+   "start": 1961.32,
+   "end": 1963.9,
+   "ja": "頭から離れなくなってた。",
+   "zh": "一直無法從腦中離開。",
+   "density": 4.651,
+   "long_span": false
+  },
+  {
+   "start": 1963.9,
+   "end": 1987.08,
+   "ja": "あの感触、",
+   "zh": "那種感覺、",
+   "density": 0.216,
+   "long_span": true
+  },
+  {
+   "start": 1987.08,
+   "end": 1990.65,
+   "ja": "うん、うん。",
+   "zh": "嗯，嗯。",
+   "density": 1.681,
+   "long_span": false
+  },
+  {
+   "start": 1990.65,
+   "end": 1996.46,
+   "ja": "うん、うん。",
+   "zh": "嗯，嗯。",
+   "density": 1.033,
+   "long_span": false
+  },
+  {
+   "start": 1996.46,
+   "end": 1998.46,
+   "ja": "うん、うん。",
+   "zh": "嗯，嗯。",
+   "density": 3.0,
+   "long_span": false
+  },
+  {
+   "start": 1998.46,
+   "end": 2003.92,
+   "ja": "うん、うん。",
+   "zh": "嗯，嗯。",
+   "density": 1.099,
+   "long_span": false
+  },
+  {
+   "start": 2003.92,
+   "end": 2019.8,
+   "ja": "いっぱい美味しい。",
+   "zh": "很多很好吃。  ",
+   "density": 0.567,
+   "long_span": true
+  },
+  {
+   "start": 2019.8,
+   "end": 2026.12,
+   "ja": "お金さえ。",
+   "zh": "只要有錢。",
+   "density": 0.791,
+   "long_span": false
+  },
+  {
+   "start": 2026.12,
+   "end": 2039.23,
+   "ja": "寝ちゃった?",
+   "zh": "睡著了嗎?",
+   "density": 0.458,
+   "long_span": true
+  },
+  {
+   "start": 2039.23,
+   "end": 2041.42,
+   "ja": "あんなことしたのに、",
+   "zh": "明明做了那種事，",
+   "density": 4.566,
+   "long_span": false
+  },
+  {
+   "start": 2041.42,
+   "end": 2044.32,
+   "ja": "ふみかさんは普通に話してくる。",
+   "zh": "文香會正常地說話。",
+   "density": 5.172,
+   "long_span": false
+  },
+  {
+   "start": 2044.32,
+   "end": 2046.32,
+   "ja": "気にしてるの、俺だけ。",
+   "zh": "只有我在介意。  ",
+   "density": 5.5,
+   "long_span": false
+  },
+  {
+   "start": 2046.32,
+   "end": 2103.77,
+   "ja": "絶対勝負。",
+   "zh": "絕對是對決。  ",
+   "density": 0.087,
+   "long_span": true
+  },
+  {
+   "start": 2103.77,
+   "end": 2114.83,
+   "ja": "やりましょうか。か、帰ります。",
+   "zh": "要不要做呢？還是，回去了。",
+   "density": 1.356,
+   "long_span": false
+  },
+  {
+   "start": 2114.83,
+   "end": 2241.12,
+   "ja": "辛いの。",
+   "zh": "很痛苦。",
+   "density": 0.032,
+   "long_span": true
+  },
+  {
+   "start": 2241.12,
+   "end": 2251.37,
+   "ja": "どうですか?",
+   "zh": "怎麼樣呢？",
+   "density": 0.585,
+   "long_span": false
+  },
+  {
+   "start": 2251.37,
+   "end": 2307.0,
+   "ja": "すごい、ハッピーな。",
+   "zh": "好厲害，好快樂的。",
+   "density": 0.18,
+   "long_span": true
+  },
+  {
+   "start": 2307.0,
+   "end": 2394.96,
+   "ja": "美味しい。",
+   "zh": "好美味。  ",
+   "density": 0.057,
+   "long_span": true
+  },
+  {
+   "start": 2394.96,
+   "end": 2404.0,
+   "ja": "頑張ってた。",
+   "zh": "一直在努力。",
+   "density": 0.664,
+   "long_span": false
+  },
+  {
+   "start": 2404.0,
+   "end": 2409.13,
+   "ja": "美味しい。",
+   "zh": "好美味。  ",
+   "density": 0.975,
+   "long_span": false
+  },
+  {
+   "start": 2409.13,
+   "end": 2418.17,
+   "ja": "美味しい、美味しい。",
+   "zh": "好美味，好美味。  ",
+   "density": 1.106,
+   "long_span": false
+  },
+  {
+   "start": 2418.17,
+   "end": 2458.96,
+   "ja": "いっぱい押さえて、",
+   "zh": "按壓很多，  ",
+   "density": 0.221,
+   "long_span": true
+  },
+  {
+   "start": 2458.96,
+   "end": 2535.87,
+   "ja": "いっぱい注注して、",
+   "zh": "注入很多，  ",
+   "density": 0.117,
+   "long_span": true
+  },
+  {
+   "start": 2535.87,
+   "end": 2539.5,
+   "ja": "いいですか?",
+   "zh": "可以嗎？  ",
+   "density": 1.653,
+   "long_span": false
+  },
+  {
+   "start": 2539.5,
+   "end": 2555.8,
+   "ja": "はい。",
+   "zh": "好。",
+   "density": 0.184,
+   "long_span": true
+  },
+  {
+   "start": 2555.8,
+   "end": 2557.96,
+   "ja": "いっぱい吸いながら、",
+   "zh": "一邊吸一邊，  ",
+   "density": 4.63,
+   "long_span": false
+  },
+  {
+   "start": 2557.96,
+   "end": 2573.79,
+   "ja": "この触られるの最高。",
+   "zh": "被這樣碰真是太棒了。",
+   "density": 0.632,
+   "long_span": true
+  },
+  {
+   "start": 2573.79,
+   "end": 2576.08,
+   "ja": "いっぱい出てくるから。",
+   "zh": "因為會出現很多。  ",
+   "density": 4.803,
+   "long_span": false
+  },
+  {
+   "start": 2576.08,
+   "end": 2583.52,
+   "ja": "これじゃあ、",
+   "zh": "這樣的話，",
+   "density": 0.806,
+   "long_span": false
+  },
+  {
+   "start": 2583.52,
+   "end": 2589.42,
+   "ja": "あ、",
+   "zh": "啊、",
+   "density": 0.339,
+   "long_span": false
+  },
+  {
+   "start": 2589.42,
+   "end": 2591.71,
+   "ja": "溢れちゃう。",
+   "zh": "快溢出來了。  ",
+   "density": 2.62,
+   "long_span": false
+  },
+  {
+   "start": 2591.71,
+   "end": 2608.52,
+   "ja": "いっぱいほしい。",
+   "zh": "想要很多。  ",
+   "density": 0.476,
+   "long_span": true
+  },
+  {
+   "start": 2608.52,
+   "end": 2662.88,
+   "ja": "いっぱい少し、少し。",
+   "zh": "一點一點地很多。  ",
+   "density": 0.184,
+   "long_span": true
+  },
+  {
+   "start": 2662.88,
+   "end": 2665.1,
+   "ja": "いっぱい飲みたい。",
+   "zh": "想喝很多。  ",
+   "density": 4.054,
+   "long_span": false
+  },
+  {
+   "start": 2665.1,
+   "end": 2678.3,
+   "ja": "うん。",
+   "zh": "嗯。",
+   "density": 0.227,
+   "long_span": true
+  },
+  {
+   "start": 2678.3,
+   "end": 2689.04,
+   "ja": "いっぱい飲みた。",
+   "zh": "想喝很多。  ",
+   "density": 0.745,
+   "long_span": false
+  },
+  {
+   "start": 2689.04,
+   "end": 2691.04,
+   "ja": "いっぱいの気づくって。",
+   "zh": "注意到很多。  ",
+   "density": 5.5,
+   "long_span": false
+  },
+  {
+   "start": 2691.04,
+   "end": 2695.82,
+   "ja": "うん。",
+   "zh": "嗯。",
+   "density": 0.628,
+   "long_span": false
+  },
+  {
+   "start": 2695.82,
+   "end": 2699.45,
+   "ja": "飲みた。",
+   "zh": "想喝。",
+   "density": 1.102,
+   "long_span": false
+  },
+  {
+   "start": 2699.45,
+   "end": 2701.45,
+   "ja": "いっぱい、いっぱい、",
+   "zh": "很多、很多、  ",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 2701.45,
+   "end": 2707.74,
+   "ja": "飲みたいから。",
+   "zh": "因為想喝。",
+   "density": 1.113,
+   "long_span": false
+  },
+  {
+   "start": 2707.74,
+   "end": 2743.66,
+   "ja": "あ、あ。",
+   "zh": "啊、啊、啊、啊。",
+   "density": 0.111,
+   "long_span": true
+  },
+  {
+   "start": 2743.66,
+   "end": 2747.32,
+   "ja": "結果、なってきた。",
+   "zh": "結果，開始了。  ",
+   "density": 2.459,
+   "long_span": false
+  },
+  {
+   "start": 2747.32,
+   "end": 2759.92,
+   "ja": "うん。",
+   "zh": "嗯。",
+   "density": 0.238,
+   "long_span": true
+  },
+  {
+   "start": 2759.92,
+   "end": 2774.75,
+   "ja": "いっぱい飲みたい。",
+   "zh": "想喝很多。  ",
+   "density": 0.607,
+   "long_span": true
+  },
+  {
+   "start": 2774.75,
+   "end": 2777.58,
+   "ja": "うん。",
+   "zh": "嗯。",
+   "density": 1.06,
+   "long_span": false
+  },
+  {
+   "start": 2777.58,
+   "end": 2871.23,
+   "ja": "終わりながら飲みたい。",
+   "zh": "想一邊結束一邊喝。  ",
+   "density": 0.117,
+   "long_span": true
+  },
+  {
+   "start": 2871.23,
+   "end": 3956.88,
+   "ja": "いっぱい飲みた。",
+   "zh": "想喝很多。  ",
+   "density": 0.007,
+   "long_span": true
+  },
+  {
+   "start": 3956.88,
+   "end": 3960.19,
+   "ja": "あ、あ。",
+   "zh": "啊、啊、啊、啊。",
+   "density": 1.208,
+   "long_span": false
+  },
+  {
+   "start": 3960.19,
+   "end": 3962.44,
+   "ja": "食べてる、食べてる。",
+   "zh": "在吃，在吃。",
+   "density": 4.444,
+   "long_span": false
+  },
+  {
+   "start": 3962.44,
+   "end": 3965.72,
+   "ja": "食べれちゃう。",
+   "zh": "可以吃。",
+   "density": 2.134,
+   "long_span": false
+  },
+  {
+   "start": 3965.72,
+   "end": 3974.67,
+   "ja": "食べてる。",
+   "zh": "在吃。",
+   "density": 0.559,
+   "long_span": false
+  },
+  {
+   "start": 3974.67,
+   "end": 3976.67,
+   "ja": "あ、あ。",
+   "zh": "啊、啊、啊、啊、啊。",
+   "density": 2.0,
+   "long_span": false
+  },
+  {
+   "start": 3976.67,
+   "end": 4043.72,
+   "ja": "あ、あ。",
+   "zh": "啊、啊、啊、啊。",
+   "density": 0.06,
+   "long_span": true
+  },
+  {
+   "start": 4043.72,
+   "end": 4060.22,
+   "ja": "できなかった。",
+   "zh": "做不到。",
+   "density": 0.424,
+   "long_span": true
+  },
+  {
+   "start": 4060.22,
+   "end": 4092.59,
+   "ja": "いないもんはいない。",
+   "zh": "沒有的人就是沒有。",
+   "density": 0.309,
+   "long_span": true
+  },
+  {
+   "start": 4092.59,
+   "end": 4103.77,
+   "ja": "すぐ飲んだね。",
+   "zh": "馬上就喝了呢。",
+   "density": 0.626,
+   "long_span": false
+  },
+  {
+   "start": 4103.77,
+   "end": 4105.77,
+   "ja": "おやじもお袋も、",
+   "zh": "老爸也，老媽也，  ",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 4105.77,
+   "end": 4106.77,
+   "ja": "お前にも否定だよ",
+   "zh": "對你也是否定的喔  ",
+   "density": 8.0,
+   "long_span": false
+  },
+  {
+   "start": 4106.77,
+   "end": 4108.96,
+   "ja": "え、初間語だもんな",
+   "zh": "欸，畢竟是第一次說吧",
+   "density": 4.11,
+   "long_span": false
+  },
+  {
+   "start": 4108.96,
+   "end": 4111.85,
+   "ja": "それはそうだよね",
+   "zh": "但那也是對的吧",
+   "density": 2.768,
+   "long_span": false
+  },
+  {
+   "start": 4111.85,
+   "end": 4114.4,
+   "ja": "仕事だいじょうがだよね",
+   "zh": "工作沒問題吧",
+   "density": 4.314,
+   "long_span": false
+  },
+  {
+   "start": 4114.4,
+   "end": 4118.38,
+   "ja": "前にそこのしようは休むよ",
+   "zh": "之前那邊就先休息吧  ",
+   "density": 3.015,
+   "long_span": false
+  },
+  {
+   "start": 4118.38,
+   "end": 4120.38,
+   "ja": "なら問題ないか",
+   "zh": "那應該沒問題吧",
+   "density": 3.5,
+   "long_span": false
+  },
+  {
+   "start": 4120.38,
+   "end": 4122.99,
+   "ja": "はるとお前も帰るだろ",
+   "zh": "春人，你也要回去吧",
+   "density": 3.831,
+   "long_span": false
+  },
+  {
+   "start": 4122.99,
+   "end": 4125.05,
+   "ja": "あっ、あぁ?うん、帰る",
+   "zh": "啊、啊？嗯，要回去了",
+   "density": 5.34,
+   "long_span": false
+  },
+  {
+   "start": 4125.05,
+   "end": 4127.85,
+   "ja": "だよなぁ",
+   "zh": "對吧",
+   "density": 1.429,
+   "long_span": false
+  },
+  {
+   "start": 4127.85,
+   "end": 4129.85,
+   "ja": "同性しといていても暇だもんな",
+   "zh": "即使是同性在一起也閒得無聊啊  ",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 4129.85,
+   "end": 4131.98,
+   "ja": "うるさいよ",
+   "zh": "很吵",
+   "density": 2.347,
+   "long_span": false
+  },
+  {
+   "start": 4131.98,
+   "end": 4140.0,
+   "ja": "いつも通り話してる",
+   "zh": "像平常一樣在說話",
+   "density": 1.122,
+   "long_span": false
+  },
+  {
+   "start": 4140.0,
+   "end": 4167.55,
+   "ja": "この人、何考えてるんだろう",
+   "zh": "這個人到底在想什麼呢",
+   "density": 0.472,
+   "long_span": true
+  },
+  {
+   "start": 4169.72,
+   "end": 4172.33,
+   "ja": "おやじの顔いろなぁ",
+   "zh": "老爸的臉色真各種各樣啊  ",
+   "density": 3.448,
+   "long_span": false
+  },
+  {
+   "start": 4172.33,
+   "end": 4173.33,
+   "ja": "うるさいなぁ",
+   "zh": "真吵啊",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 4173.33,
+   "end": 4240.16,
+   "ja": "おもつがいてもしてるの?",
+   "zh": "就算有紙尿布也會嗎？  ",
+   "density": 0.18,
+   "long_span": true
+  },
+  {
+   "start": 4240.16,
+   "end": 4242.16,
+   "ja": "たまにはしてるよ",
+   "zh": "偶爾也是會做的",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 4242.16,
+   "end": 4244.16,
+   "ja": "たまにじゃダメでしょ",
+   "zh": "偶爾一下不行吧",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 4244.16,
+   "end": 4246.71,
+   "ja": "難しいんだもん",
+   "zh": "真的很難。",
+   "density": 2.745,
+   "long_span": false
+  },
+  {
+   "start": 4246.71,
+   "end": 4248.71,
+   "ja": "お前の手は奥さんの中でダメだからね",
+   "zh": "你的手在老婆裡不行喔  ",
+   "density": 8.5,
+   "long_span": false
+  },
+  {
+   "start": 4248.71,
+   "end": 4254.37,
+   "ja": "でも、お母さんはできるしさ",
+   "zh": "不過，媽媽是可以的啦",
+   "density": 2.297,
+   "long_span": false
+  },
+  {
+   "start": 4254.37,
+   "end": 4257.44,
+   "ja": "すごい問題じゃないの",
+   "zh": "不是很大的問題嗎",
+   "density": 3.257,
+   "long_span": false
+  },
+  {
+   "start": 4257.44,
+   "end": 4259.44,
+   "ja": "ちゃんとやんないとな",
+   "zh": "一定要好好做啊",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 4259.44,
+   "end": 4261.44,
+   "ja": "お父さん結構やったんだね",
+   "zh": "爸爸相當厲害啊  ",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 4261.44,
+   "end": 4264.85,
+   "ja": "お母さん大変なことをやんちゃで",
+   "zh": "媽媽做了很麻煩的事情，很調皮  ",
+   "density": 4.399,
+   "long_span": false
+  },
+  {
+   "start": 4264.85,
+   "end": 4269.57,
+   "ja": "これたまにやった",
+   "zh": "偶爾會這樣做",
+   "density": 1.695,
+   "long_span": false
+  },
+  {
+   "start": 4269.57,
+   "end": 4272.28,
+   "ja": "思い出すが",
+   "zh": "回想起來",
+   "density": 1.845,
+   "long_span": false
+  },
+  {
+   "start": 4272.28,
+   "end": 4277.73,
+   "ja": "何気が多くてね",
+   "zh": "有很多隨意的感覺",
+   "density": 1.284,
+   "long_span": false
+  },
+  {
+   "start": 4277.73,
+   "end": 4279.73,
+   "ja": "あ、そう?",
+   "zh": "啊，是嗎？",
+   "density": 2.5,
+   "long_span": false
+  },
+  {
+   "start": 4279.73,
+   "end": 4281.73,
+   "ja": "何度も何度も起きて",
+   "zh": "一次又一次地醒來",
+   "density": 4.5,
+   "long_span": false
+  },
+  {
+   "start": 4281.73,
+   "end": 4285.78,
+   "ja": "なんか大変だったよ",
+   "zh": "真是很辛苦呢",
+   "density": 2.222,
+   "long_span": false
+  },
+  {
+   "start": 4285.78,
+   "end": 4291.2,
+   "ja": "お母さんは",
+   "zh": "媽媽是  ",
+   "density": 0.923,
+   "long_span": false
+  },
+  {
+   "start": 4291.2,
+   "end": 4296.35,
+   "ja": "いいわね、ちゃんと出る人は",
+   "zh": "好吧，能好好出來的人  ",
+   "density": 2.524,
+   "long_span": false
+  },
+  {
+   "start": 4296.35,
+   "end": 4300.08,
+   "ja": "私ね、あんまり出なくて",
+   "zh": "我呢，不太會出來  ",
+   "density": 2.949,
+   "long_span": false
+  },
+  {
+   "start": 4300.08,
+   "end": 4302.08,
+   "ja": "結構苦労したのよ",
+   "zh": "相當辛苦啊  ",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 4302.08,
+   "end": 4304.5,
+   "ja": "春の時もね",
+   "zh": "春天的時候也是",
+   "density": 2.066,
+   "long_span": false
+  },
+  {
+   "start": 4304.5,
+   "end": 4307.5,
+   "ja": "そんなに飲ませてあげられなかったのよ",
+   "zh": "我沒辦法那麼多餵給你",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 4307.5,
+   "end": 4311.2,
+   "ja": "だからほとんどミルクで育ったのよね",
+   "zh": "所以幾乎是吃奶粉長大的吧",
+   "density": 4.595,
+   "long_span": false
+  },
+  {
+   "start": 4311.2,
+   "end": 4314.26,
+   "ja": "そうだったんですね",
+   "zh": "原來是這樣啊",
+   "density": 2.941,
+   "long_span": false
+  },
+  {
+   "start": 4314.26,
+   "end": 4317.26,
+   "ja": "そうだったんだって思った",
+   "zh": "原來如此啊",
+   "density": 4.0,
+   "long_span": false
+  },
+  {
+   "start": 4317.26,
+   "end": 4318.26,
+   "ja": "出るようにって",
+   "zh": "讓你出來的話  ",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 4318.26,
+   "end": 4320.26,
+   "ja": "だから何のかは分からないけど",
+   "zh": "所以也不知道是什麼",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 4320.26,
+   "end": 4322.26,
+   "ja": "だから、お母さんが",
+   "zh": "所以，媽媽才",
+   "density": 4.5,
+   "long_span": false
+  },
+  {
+   "start": 4322.26,
+   "end": 4324.93,
+   "ja": "そう、あるのよ",
+   "zh": "是的，就有這回事",
+   "density": 2.622,
+   "long_span": false
+  },
+  {
+   "start": 4324.93,
+   "end": 4326.93,
+   "ja": "すごい痛くって",
+   "zh": "好痛啊",
+   "density": 3.5,
+   "long_span": false
+  },
+  {
+   "start": 4326.93,
+   "end": 4328.93,
+   "ja": "結局諦めちゃったんだよね",
+   "zh": "結果還是放棄了啊  ",
+   "density": 6.0,
+   "long_span": false
+  },
+  {
+   "start": 4328.93,
+   "end": 4330.93,
+   "ja": "あんたが手がかかるから",
+   "zh": "因為你很麻煩",
+   "density": 5.5,
+   "long_span": false
+  },
+  {
+   "start": 4330.93,
+   "end": 4333.0,
+   "ja": "俺の時はまだ出た",
+   "zh": "到我那時還出現過",
+   "density": 3.865,
+   "long_span": false
+  },
+  {
+   "start": 4333.0,
+   "end": 4335.0,
+   "ja": "多少はね",
+   "zh": "多少還是會  ",
+   "density": 2.0,
+   "long_span": false
+  },
+  {
+   "start": 4335.0,
+   "end": 4337.0,
+   "ja": "でも、こっちが手がかかるから",
+   "zh": "但是，這邊比較麻煩",
+   "density": 7.0,
+   "long_span": false
+  },
+  {
+   "start": 4337.0,
+   "end": 4339.09,
+   "ja": "もうだんあげられちゃってね",
+   "zh": "已經漸漸被給走了呢  ",
+   "density": 6.22,
+   "long_span": false
+  },
+  {
+   "start": 4339.09,
+   "end": 4341.09,
+   "ja": "何からはるとはこんなちっちゃいのよ",
+   "zh": "從哪裡開始都是這麼小的呢",
+   "density": 8.5,
+   "long_span": false
+  },
+  {
+   "start": 4341.09,
+   "end": 4343.54,
+   "ja": "おいしかったな",
+   "zh": "真好吃",
+   "density": 2.857,
+   "long_span": false
+  },
+  {
+   "start": 4343.54,
+   "end": 4345.54,
+   "ja": "やっぱり誰だったのが良かったの",
+   "zh": "果然誰會比較好呢。",
+   "density": 7.5,
+   "long_span": false
+  },
+  {
+   "start": 4345.54,
+   "end": 4348.37,
+   "ja": "お腹がいっぱいになったかな",
+   "zh": "肚子飽了嗎  ",
+   "density": 4.594,
+   "long_span": false
+  },
+  {
+   "start": 4348.37,
+   "end": 4350.37,
+   "ja": "なんかお手の中をしてる",
+   "zh": "好像在玩手裡的遊戲",
+   "density": 5.5,
+   "long_span": false
+  },
+  {
+   "start": 4350.37,
+   "end": 4353.24,
+   "ja": "お疲れ",
+   "zh": "辛苦了  ",
+   "density": 1.045,
+   "long_span": false
+  },
+  {
+   "start": 4353.24,
+   "end": 4364.48,
+   "ja": "辛いお借りしてもいいですか",
+   "zh": "很痛苦，可以借一下嗎",
+   "density": 1.157,
+   "long_span": false
+  },
+  {
+   "start": 4364.48,
+   "end": 4366.74,
+   "ja": "どうぞどうぞ",
+   "zh": "請請請",
+   "density": 2.655,
+   "long_span": false
+  },
+  {
+   "start": 4366.74,
+   "end": 4399.04,
+   "ja": "どうしたの?",
+   "zh": "怎麼了？",
+   "density": 0.186,
+   "long_span": true
+  },
+  {
+   "start": 4399.04,
+   "end": 4401.81,
+   "ja": "みかさん",
+   "zh": "美香小姐  ",
+   "density": 1.444,
+   "long_span": false
+  },
+  {
+   "start": 4401.81,
+   "end": 4405.67,
+   "ja": "俺、さっきも見てたら",
+   "zh": "我，剛才看著的時候",
+   "density": 2.591,
+   "long_span": false
+  },
+  {
+   "start": 4405.67,
+   "end": 4408.98,
+   "ja": "頑張っていきないです",
+   "zh": "要努力做下去",
+   "density": 3.021,
+   "long_span": false
+  },
+  {
+   "start": 4408.98,
+   "end": 4411.75,
+   "ja": "どうしたの?",
+   "zh": "怎麼了？",
+   "density": 2.166,
+   "long_span": false
+  },
+  {
+   "start": 4411.75,
+   "end": 4413.75,
+   "ja": "ちょっとだけ",
+   "zh": "只一下",
+   "density": 3.0,
+   "long_span": false
+  },
+  {
+   "start": 4413.75,
+   "end": 4417.09,
+   "ja": "ちょっとだけでいいんだよ",
+   "zh": "只要一點點就好啦",
+   "density": 3.593,
+   "long_span": false
+  },
+  {
+   "start": 4417.09,
+   "end": 4419.09,
+   "ja": "ここ実家だよ",
+   "zh": "這裡是我老家喔",
+   "density": 3.0,
+   "long_span": false
+  },
+  {
+   "start": 4419.09,
+   "end": 4421.99,
+   "ja": "生まれたら困るから",
+   "zh": "因為如果生出來會很困擾  ",
+   "density": 3.103,
+   "long_span": false
+  },
+  {
+   "start": 4421.99,
+   "end": 4423.99,
+   "ja": "ちょっとだけでいいんで",
+   "zh": "只要一點點就好啦",
+   "density": 5.5,
+   "long_span": false
+  },
+  {
+   "start": 4423.99,
+   "end": 4428.84,
+   "ja": "お願いします",
+   "zh": "拜託了",
+   "density": 1.237,
+   "long_span": false
+  },
+  {
+   "start": 4428.84,
+   "end": 4431.51,
+   "ja": "ちょっとだけ",
+   "zh": "只一下",
+   "density": 2.247,
+   "long_span": false
+  },
+  {
+   "start": 4431.51,
+   "end": 4433.7,
+   "ja": "見てたらもう",
+   "zh": "看著就...",
+   "density": 2.74,
+   "long_span": false
+  },
+  {
+   "start": 4433.7,
+   "end": 4435.7,
+   "ja": "おさえがれなくなって",
+   "zh": "無法壓制",
+   "density": 5.0,
+   "long_span": false
+  },
+  {
+   "start": 4435.7,
+   "end": 4437.7,
+   "ja": "ちょっとだけでいいんで",
+   "zh": "只要一點點就好啦",
+   "density": 5.5,
+   "long_span": false
+  },
+  {
+   "start": 4437.7,
+   "end": 4439.7,
+   "ja": "どうしても今",
+   "zh": "無論如何現在",
+   "density": 3.0,
+   "long_span": false
+  },
+  {
+   "start": 4439.7,
+   "end": 4441.83,
+   "ja": "飲みたい",
+   "zh": "想喝",
+   "density": 1.878,
+   "long_span": false
+  },
+  {
+   "start": 4441.83,
+   "end": 4444.4,
+   "ja": "ちょっとだけでいいんで",
+   "zh": "只要一點點就好啦",
+   "density": 4.28,
+   "long_span": false
+  },
+  {
+   "start": 4444.4,
+   "end": 4447.68,
+   "ja": "こんなちょっとでいいんで",
+   "zh": "只要這樣一點點就好",
+   "density": 3.659,
+   "long_span": false
+  },
+  {
+   "start": 4447.68,
+   "end": 4515.38,
+   "ja": "お願いします",
+   "zh": "拜託了",
+   "density": 0.089,
+   "long_span": true
+  },
+  {
+   "start": 4515.38,
+   "end": 4518.37,
+   "ja": "俺とだけだよ",
+   "zh": "只有我",
+   "density": 2.007,
+   "long_span": false
+  },
+  {
+   "start": 4518.37,
+   "end": 4520.37,
+   "ja": "おいしい",
+   "zh": "好吃",
+   "density": 2.0,
+   "long_span": false
+  },
+  {
+   "start": 4520.37,
+   "end": 4527.08,
+   "ja": "ほぼ",
+   "zh": "幾乎",
+   "density": 0.298,
+   "long_span": false
+  },
+  {
+   "start": 4527.08,
+   "end": 4536.63,
+   "ja": "ほぼ",
+   "zh": "幾乎",
+   "density": 0.209,
+   "long_span": false
+  },
+  {
+   "start": 4536.63,
+   "end": 4555.65,
+   "ja": "おう",
+   "zh": "喔",
+   "density": 0.105,
+   "long_span": true
+  },
+  {
+   "start": 4555.65,
+   "end": 4595.6,
+   "ja": "ほよう",
+   "zh": "幾乎哦",
+   "density": 0.075,
+   "long_span": true
+  },
+  {
+   "start": 4595.6,
+   "end": 4603.27,
+   "ja": "おいしいんだもん",
+   "zh": "因為好吃嘛",
+   "density": 1.043,
+   "long_span": false
+  },
+  {
+   "start": 4603.27,
+   "end": 4606.2,
+   "ja": "でもあれなく",
+   "zh": "但是沒有那個",
+   "density": 2.048,
+   "long_span": false
+  },
+  {
+   "start": 4606.2,
+   "end": 4734.34,
+   "ja": "見てるときから",
+   "zh": "從看的時候開始",
+   "density": 0.055,
+   "long_span": true
+  },
+  {
+   "start": 4734.34,
+   "end": 5016.24,
+   "ja": "ほぼとかに来てくる",
+   "zh": "幾乎會來",
+   "density": 0.032,
+   "long_span": true
+  },
+  {
+   "start": 5016.24,
+   "end": 5018.24,
+   "ja": "おっとくんはおっぱいがほしかったんだろうね",
+   "zh": "小頑皮你應該想要乳房吧  ",
+   "density": 10.5,
+   "long_span": false
+  },
+  {
+   "start": 5018.24,
+   "end": 5021.4,
+   "ja": "そんなこと言われたら",
+   "zh": "如果被那麼說的話",
+   "density": 3.165,
+   "long_span": false
+  },
+  {
+   "start": 5021.4,
+   "end": 5023.49,
+   "ja": "もう",
+   "zh": "已經  ",
+   "density": 0.957,
+   "long_span": false
+  },
+  {
+   "start": 5023.49,
+   "end": 5029.33,
+   "ja": "戻れなくなる気がした",
+   "zh": "感覺會回不去",
+   "density": 1.712,
+   "long_span": false
+  },
+  {
+   "start": 5029.33,
+   "end": 5031.46,
+   "ja": "そして本当に",
+   "zh": "然後真的",
+   "density": 2.817,
+   "long_span": false
+  },
+  {
+   "start": 5031.46,
+   "end": 5033.84,
+   "ja": "戻れなくなって",
+   "zh": "感覺回不去了",
+   "density": 2.941,
+   "long_span": false
+  },
+  {
+   "start": 5033.84,
+   "end": 5037.28,
+   "ja": "それがおかしいってこともわかってるのに",
+   "zh": "明明知道那是奇怪的，",
+   "density": 5.523,
+   "long_span": false
+  },
+  {
+   "start": 5037.28,
+   "end": 5063.86,
+   "ja": "すまして",
+   "zh": "裝鎮定",
+   "density": 0.15,
+   "long_span": true
+  },
+  {
+   "start": 5063.86,
+   "end": 5069.55,
+   "ja": "やっぱり押しとけて押しとけちゃう",
+   "zh": "果然一推就停不下來。",
+   "density": 2.812,
+   "long_span": false
+  },
+  {
+   "start": 5069.55,
+   "end": 5120.86,
+   "ja": "ふみかさんが休む日でも",
+   "zh": "即使是文香休息的日子",
+   "density": 0.214,
+   "long_span": true
+  },
+  {
+   "start": 5120.86,
+   "end": 5122.22,
+   "ja": "毎日来て",
+   "zh": "每天來",
+   "density": 2.941,
+   "long_span": false
+  },
+  {
+   "start": 5122.22,
+   "end": 5138.85,
+   "ja": "これが当たり前みたいになって",
+   "zh": "這就變得理所當然了",
+   "density": 0.842,
+   "long_span": true
+  },
+  {
+   "start": 5138.85,
+   "end": 5141.29,
+   "ja": "もうすぐ夏休み終わっちゃうね",
+   "zh": "暑假很快就要結束了呢  ",
+   "density": 5.738,
+   "long_span": false
+  },
+  {
+   "start": 5141.29,
+   "end": 5158.0,
+   "ja": "もう大学も始まっちゃうし",
+   "zh": "大學也要開始了  ",
+   "density": 0.718,
+   "long_span": true
+  },
+  {
+   "start": 5158.0,
+   "end": 5161.85,
+   "ja": "忙しくなれでしょ",
+   "zh": "應該會變忙吧",
+   "density": 2.078,
+   "long_span": false
+  },
+  {
+   "start": 5161.85,
+   "end": 5162.49,
+   "ja": "まあ",
+   "zh": "嘛  ",
+   "density": 3.125,
+   "long_span": false
+  },
+  {
+   "start": 5162.49,
+   "end": 5167.99,
+   "ja": "そしたらなかなかこれなくなるよね",
+   "zh": "那樣的話就很難過來呢",
+   "density": 2.909,
+   "long_span": false
+  },
+  {
+   "start": 5167.99,
+   "end": 5170.01,
+   "ja": "そうだね",
+   "zh": "是啊",
+   "density": 1.98,
+   "long_span": false
+  },
+  {
+   "start": 5170.01,
+   "end": 5185.94,
+   "ja": "ほんとに助かったんだ",
+   "zh": "真的幫了大忙",
+   "density": 0.628,
+   "long_span": true
+  },
+  {
+   "start": 5185.94,
+   "end": 5189.79,
+   "ja": "じゃあさ",
+   "zh": "那麼啊",
+   "density": 1.039,
+   "long_span": false
+  },
+  {
+   "start": 5189.79,
+   "end": 5193.32,
+   "ja": "最後にもう一回だけ",
+   "zh": "最後再一次",
+   "density": 2.55,
+   "long_span": false
+  },
+  {
+   "start": 5193.32,
+   "end": 5379.22,
+   "ja": "おしお",
+   "zh": "鹽  ",
+   "density": 0.016,
+   "long_span": true
+  },
+  {
+   "start": 5379.22,
+   "end": 5384.8,
+   "ja": "ふみかさんが一杯が好き",
+   "zh": "文香喜歡一杯",
+   "density": 1.971,
+   "long_span": false
+  },
+  {
+   "start": 5384.8,
+   "end": 5385.68,
+   "ja": "一杯",
+   "zh": "一杯。",
+   "density": 2.273,
+   "long_span": false
+  },
+  {
+   "start": 5385.68,
+   "end": 5387.12,
+   "ja": "一杯飲みたい",
+   "zh": "想喝一杯",
+   "density": 4.167,
+   "long_span": false
+  },
+  {
+   "start": 5387.12,
+   "end": 5391.86,
+   "ja": "ふみか",
+   "zh": "文香",
+   "density": 0.633,
+   "long_span": false
+  },
+  {
+   "start": 5391.86,
+   "end": 5398.84,
+   "ja": "一杯ボニューが欲しい",
+   "zh": "想要一杯布紐。",
+   "density": 1.433,
+   "long_span": false
+  },
+  {
+   "start": 5398.84,
+   "end": 5406.11,
+   "ja": "ボニュー",
+   "zh": "布紐",
+   "density": 0.55,
+   "long_span": false
+  },
+  {
+   "start": 5406.11,
+   "end": 5407.31,
+   "ja": "もうお人飲まないで",
+   "zh": "不要再喝人家的了  ",
+   "density": 7.5,
+   "long_span": false
+  },
+  {
+   "start": 5407.31,
+   "end": 5408.83,
+   "ja": "そろってきたから",
+   "zh": "因為已經齊了",
+   "density": 5.263,
+   "long_span": false
+  },
+  {
+   "start": 5408.83,
+   "end": 5409.51,
+   "ja": "うん",
+   "zh": "嗯",
+   "density": 2.941,
+   "long_span": false
+  },
+  {
+   "start": 5409.51,
+   "end": 5411.4,
+   "ja": "一杯もしんど",
+   "zh": "一杯也好累。",
+   "density": 3.175,
+   "long_span": false
+  },
+  {
+   "start": 5411.4,
+   "end": 5413.09,
+   "ja": "一杯",
+   "zh": "一杯。",
+   "density": 1.183,
+   "long_span": false
+  },
+  {
+   "start": 5413.09,
+   "end": 5429.62,
+   "ja": "一杯飲ましてね",
+   "zh": "讓我喝一杯吧",
+   "density": 0.423,
+   "long_span": true
+  },
+  {
+   "start": 5429.62,
+   "end": 5430.22,
+   "ja": "うん",
+   "zh": "嗯",
+   "density": 3.333,
+   "long_span": false
+  },
+  {
+   "start": 5430.22,
+   "end": 5435.46,
+   "ja": "うまい",
+   "zh": "好吃",
+   "density": 0.573,
+   "long_span": false
+  },
+  {
+   "start": 5435.46,
+   "end": 5435.9,
+   "ja": "うん",
+   "zh": "嗯",
+   "density": 4.545,
+   "long_span": false
+  },
+  {
+   "start": 5435.9,
+   "end": 5437.22,
+   "ja": "一杯",
+   "zh": "一杯。",
+   "density": 1.515,
+   "long_span": false
+  },
+  {
+   "start": 5437.22,
+   "end": 5440.58,
+   "ja": "なんかさ",
+   "zh": "什麼啊",
+   "density": 1.19,
+   "long_span": false
+  },
+  {
+   "start": 5440.58,
+   "end": 5444.5,
+   "ja": "一杯",
+   "zh": "一杯。",
+   "density": 0.51,
+   "long_span": false
+  },
+  {
+   "start": 5444.5,
+   "end": 5468.64,
+   "ja": "一杯飲んでる",
+   "zh": "正在喝一杯",
+   "density": 0.249,
+   "long_span": true
+  },
+  {
+   "start": 5473.66,
+   "end": 5474.86,
+   "ja": "あ、飲みて",
+   "zh": "啊，想喝",
+   "density": 4.167,
+   "long_span": false
+  },
+  {
+   "start": 5474.86,
+   "end": 5478.92,
+   "ja": "飲み",
+   "zh": "喝",
+   "density": 0.493,
+   "long_span": false
+  },
+  {
+   "start": 5478.92,
+   "end": 5502.74,
+   "ja": "飲んでみ",
+   "zh": "試著喝喝看",
+   "density": 0.168,
+   "long_span": true
+  },
+  {
+   "start": 5502.74,
+   "end": 5966.79,
+   "ja": "まじちゃん",
+   "zh": "真醬  ",
+   "density": 0.011,
+   "long_span": true
+  },
+  {
+   "start": 5966.79,
+   "end": 6094.36,
+   "ja": "一杯",
+   "zh": "一杯。",
+   "density": 0.016,
+   "long_span": true
+  },
+  {
+   "start": 6094.36,
+   "end": 6100.76,
+   "ja": "飲むとこっと",
+   "zh": "喝的時候",
+   "density": 0.937,
+   "long_span": false
+  },
+  {
+   "start": 6100.76,
+   "end": 6101.84,
+   "ja": "一杯飲む",
+   "zh": "喝一杯",
+   "density": 3.704,
+   "long_span": false
+  },
+  {
+   "start": 6101.84,
+   "end": 6125.32,
+   "ja": "温かかった",
+   "zh": "好溫暖  ",
+   "density": 0.213,
+   "long_span": true
+  },
+  {
+   "start": 6125.32,
+   "end": 6162.08,
+   "ja": "ここしてた",
+   "zh": "之前有在這裡",
+   "density": 0.136,
+   "long_span": true
+  },
+  {
+   "start": 6162.08,
+   "end": 6228.72,
+   "ja": "大きくなれる",
+   "zh": "可以長大  ",
+   "density": 0.09,
+   "long_span": true
+  },
+  {
+   "start": 6228.72,
+   "end": 6231.74,
+   "ja": "大きくなろうね",
+   "zh": "一起變大吧  ",
+   "density": 2.318,
+   "long_span": false
+  },
+  {
+   "start": 6231.74,
+   "end": 6232.46,
+   "ja": "うん",
+   "zh": "嗯",
+   "density": 2.778,
+   "long_span": false
+  },
+  {
+   "start": 6232.46,
+   "end": 6233.9,
+   "ja": "うん",
+   "zh": "嗯",
+   "density": 1.389,
+   "long_span": false
+  },
+  {
+   "start": 6233.9,
+   "end": 6238.96,
+   "ja": "大きくなっちゃった",
+   "zh": "變得大一點  ",
+   "density": 1.779,
+   "long_span": false
+  },
+  {
+   "start": 6238.96,
+   "end": 6269.24,
+   "ja": "気持ちいい",
+   "zh": "好舒服  ",
+   "density": 0.165,
+   "long_span": true
+  },
+  {
+   "start": 6269.24,
+   "end": 7043.93,
+   "ja": "数ヶ月後",
+   "zh": "幾個月後",
+   "density": 0.005,
+   "long_span": true
+  },
+  {
+   "start": 7043.93,
+   "end": 7047.74,
+   "ja": "ふみかさんはまた妊娠した",
+   "zh": "文香又懷孕了",
+   "density": 3.15,
+   "long_span": false
+  },
+  {
+   "start": 7047.74,
+   "end": 7051.8,
+   "ja": "兄貴は普通に喜んでて",
+   "zh": "兄長還是很普通地開心  ",
+   "density": 2.463,
+   "long_span": false
+  },
+  {
+   "start": 7051.8,
+   "end": 7053.44,
+   "ja": "どっちの子かなんて",
+   "zh": "是哪個孩子啊",
+   "density": 5.488,
+   "long_span": false
+  },
+  {
+   "start": 7053.44,
+   "end": 7056.98,
+   "ja": "わからないまま",
+   "zh": "還是不明白。",
+   "density": 1.977,
+   "long_span": false
+  },
+  {
+   "start": 7056.98,
+   "end": 7058.18,
+   "ja": "俺は多分",
+   "zh": "我大概  ",
+   "density": 3.333,
+   "long_span": false
+  },
+  {
+   "start": 7058.18,
+   "end": 7060.58,
+   "ja": "また来るんだろうな",
+   "zh": "你還會再來吧  ",
+   "density": 3.75,
+   "long_span": false
+  }
+ ]
+}

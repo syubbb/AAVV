@@ -20,6 +20,22 @@
 // english-subtitle listing is only a discovery source. hasZhSub()
 // classifies every fetched video by ITS OWN detail page.
 //
+// NO-SUBTITLE VIDEOS (2026-12-13, Jing's correction): MissAV has NO
+// dedicated "no subtitle" section — the subtitle filter is only
+// All / Chinese subtitle / English subtitle. A video with no subtitle
+// version at all exists ONLY as a plain page, https://missav.living/
+// <slug> (no -english-subtitle / -chinese-subtitle suffix), and it
+// shows up only in the general listing https://missav.living/en/new
+// (12 plain cards/page, newest first). By the section definition
+// above, a no-subtitle video is an English-section video (its own
+// page shows no 中文字幕), so this script ALSO discovers them from
+// /en/new. A plain slug is added ONLY when BOTH subtitle-version
+// pages 404 (it genuinely has no subtitle version) AND its base code
+// is in neither catalog (no duplicate of a video already held as a
+// subtitled version — a video with a subtitle version is represented
+// by that version, never twice). Plain records carry version:'none'
+// and sub_source:'whisper' (see below).
+//
 // The tag is PER-VERSION (per detail page), not per-video: ROE-542's
 // chinese-subtitle page lists 類型 ['中文字幕', ...] while its
 // english-subtitle page lists the same genres WITHOUT 中文字幕. So a
@@ -34,14 +50,31 @@
 // section is ~1478 pages x 12 videos/page (~17,729 videos); each run
 // scans the newest pages plus a resumable back-catalog slice
 // (data/en-sync-state.json backPage) so the archive keeps growing.
+// The /en/new general listing is scanned the same way (newest pages
+// + resumable nosubBackPage slice) for no-subtitle videos; its real
+// end is ~page 1000 (beyond it the site repeats the same tail page),
+// detected by a repeated page, not by empty pages.
 // CHINESE SUBTITLES FOR EVERY EN VIDEO (Jing, 2026-12-13): every
 // English-section video must get Chinese subtitles — no exceptions.
-// Method: scripts/ocr-subs.py (OCR burned-in English off the frames,
-// Bing-translate to Traditional Chinese, player overlays
-// data/en-subs/<slug>.json). Runner: scripts/ocr-batch.sh, newest-first,
-// resumable, kept alive by the aavv-en-subs-watchdog cron. A video
-// without a subs file is simply not done yet, never "no subtitles".
-// New videos from this sync automatically join the OCR queue.
+// Method (2026-12-13): Whisper is PRIMARY for the whole section —
+// faster-whisper small listens to the Japanese original audio and
+// Bing-translates ja->zh-Hant (~/whisper-work/whisper-batch.sh, one
+// worker, sequential, driven by scripts/whisper-queue.sh): ~37 min
+// per full film vs 2.7-3.5h for OCR, and it needs no burned-in subs.
+// OCR (scripts/ocr-subs.py, runner scripts/ocr-batch.sh) continues
+// as a parallel complement — the player prefers Whisper cues and
+// fills gaps from OCR — and both runners skip videos the other route
+// already finished. A video without a subs file is simply not done
+// yet, never "no subtitles".
+//   - no-subtitle version ('none'): there are NO burned-in subtitles
+//     to OCR, so OCR is skipped for these (ocr-batch.sh excludes
+//     them); Whisper is their only route.
+// This script writes the pending list to data/en-whisper-queue.json
+// (codes without a COMPLETE subs file of either kind, newest first)
+// so the Whisper worker can pick it up. Until then the player says
+// so plainly.
+// New videos from this sync automatically join the Whisper queue (and
+// the OCR queue) on the next runner pass.
 // First batch: NEW_PAGES=40 BACK_PAGES=0 MAX_DETAIL=600 (~480 videos).
 // Daily runs then grow it with NEW_PAGES=2 BACK_PAGES=200.
 // Run:  node scripts/sync-en.mjs
@@ -49,6 +82,9 @@
 //       BACK_PAGES (default 8) — back-catalog pages scanned per run,
 //       continuing from data/en-sync-state.json so the archive grows daily.
 //       MAX_DETAIL (default 400) — detail fetches per run (safety cap).
+//       NOSUB_NEW_PAGES (default 2) — newest /en/new pages scanned.
+//       NOSUB_BACK_PAGES (default 8) — /en/new back-catalog pages per
+//       run, continuing from data/en-sync-state.json nosubBackPage.
 //       CONCURRENCY (default 4).
 //       RANGE_START / RANGE_END — if set, scan only that listing-page
 //       range (parallel backfill worker); OUT_FILE then receives the
@@ -71,14 +107,21 @@ const DATA = join(ROOT, 'data', 'en-videos.json');
 const STATE = join(ROOT, 'data', 'en-sync-state.json');
 const PARTS_DIR = join(ROOT, 'data', 'en-parts');
 const MANIFEST = join(ROOT, 'data', 'en-manifest.json');
+const ZH_DATA = join(ROOT, 'data', 'videos.json');
+const SUBS_DIR = join(ROOT, 'data', 'en-subs');
+const WHISPER_QUEUE = join(ROOT, 'data', 'en-whisper-queue.json');
 const BASE = 'https://missav.living';
 // English-subtitle section index — English listing page only.
 const SECTION = '/en/english-subtitle';
+// General listing — plain slugs only (no-subtitle versions).
+const SECTION_NEW = '/en/new';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const NEW_PAGES = Number(process.env.NEW_PAGES || 2);
 const BACK_PAGES = Number(process.env.BACK_PAGES || 8);
 const MAX_DETAIL = Number(process.env.MAX_DETAIL || 400);
+const NOSUB_NEW_PAGES = Number(process.env.NOSUB_NEW_PAGES || 2);
+const NOSUB_BACK_PAGES = Number(process.env.NOSUB_BACK_PAGES || 8);
 const CONCURRENCY = Number(process.env.CONCURRENCY || 4);
 const RANGE_START = Number(process.env.RANGE_START || 0);
 const RANGE_END = Number(process.env.RANGE_END || 0);
@@ -146,7 +189,7 @@ function extractStream(html) {
   return null;
 }
 
-function parseDetail(html, slug) {
+function parseDetail(html, slug, version = 'english-subtitle') {
   const og = (prop) => {
     const m = html.match(new RegExp(`<meta[^>]*property="${prop}"[^>]*content="([^"]*)"`, 'i'));
     return m ? m[1] : null;
@@ -191,6 +234,7 @@ function parseDetail(html, slug) {
     return v.split(/[,，、]/).map((s) => s.trim()).filter(Boolean);
   };
   // English section: strip the -ENGLISH-SUBTITLE suffix from the code.
+  // Plain (no-subtitle) slugs carry no suffix, so this is a no-op.
   const rawCode = field('番號') || slug.toUpperCase();
   const code = rawCode.replace(/-ENGLISH-SUBTITLE$/i, '').toUpperCase();
   const titleJp = field('標題') || null;
@@ -203,6 +247,14 @@ function parseDetail(html, slug) {
   const coverOk = cover && !/now_printing|logo-square|placeholder/i.test(cover);
   return {
     code,
+    version,
+    // Chinese-subtitle route: 'ocr' reads burned-in English subs off
+    // the frames; 'whisper' (no-subtitle videos) listens to the
+    // Japanese original audio — no burned-in subs exist to OCR.
+    // Whisper is also the PRIMARY route for subtitled versions now
+    // (see header); sub_source only records which route the video
+    // *can* use, and ocr-batch.sh still skips 'whisper' videos.
+    sub_source: version === 'none' ? 'whisper' : 'ocr',
     release_date: field('發行日期') || null,
     title_jp: titleJp,
     title_zh: titleZh,
@@ -215,7 +267,7 @@ function parseDetail(html, slug) {
     label: field('標籤') || null,
     series: field('系列') || null,
     cover_url: coverOk ? cover : null,
-    source_url: `https://missav.ai/${slug}-english-subtitle`,
+    source_url: version === 'none' ? `https://missav.ai/${slug}` : `https://missav.ai/${slug}-english-subtitle`,
     stream_url: extractStream(html),
   };
 }
@@ -241,6 +293,50 @@ function parseListing(html) {
     });
   }
   return out;
+}
+
+// General listing (/en/new): every card is a PLAIN slug — the
+// no-subtitle version of that video. Section links (new, release,
+// today-hot, …) never appear inside a thumbnail block, but the
+// NAV set guards against them anyway. Slugs vary: 'jul-114',
+// 'fc2-ppv-5022497', 'h_1724v133i00001', 'musume-082226_01'.
+const NAV_SLUGS = new Set(['new', 'release', 'today-hot', 'weekly-hot', 'monthly-hot', 'uncensored-leak', 'english-subtitle', 'chinese-subtitle', 'actresses', 'makers', 'genres', 'playlists', 'saved', 'history', 'upload', 'vip', 'dm', 'ads', 'contact', 'terms', 'clive', 'klive']);
+function parsePlainListing(html) {
+  const blocks = html.split('class="thumbnail group"').slice(1);
+  const out = [];
+  for (const b of blocks) {
+    const href = b.match(/href="https:\/\/missav\.living\/en\/([a-z0-9][a-z0-9\-_]*)"/);
+    if (!href) continue;
+    const slug = href[1];
+    if (slug.endsWith('-english-subtitle') || slug.endsWith('-chinese-subtitle')) continue;
+    if (NAV_SLUGS.has(slug)) continue;
+    if (!/\d/.test(slug)) continue; // every video slug carries a number
+    const cover = b.match(/data-src="(https:\/\/[^"]+)"/);
+    const dur = b.match(/(\d+:\d+:\d+)\s*<\/span>/);
+    const titleMatch = b.match(/class="text-secondary[^"]*"[^>]*>\s*([^<]+)</);
+    out.push({
+      slug,
+      code: slug.toUpperCase(),
+      cover_thumb: cover ? cover[1] : null,
+      duration_text: dur ? dur[1] : null,
+      list_title: titleMatch ? titleMatch[1].trim() : null,
+    });
+  }
+  return out;
+}
+
+// Does this detail page exist on the mirror? 200 = yes, 404 = no,
+// anything else / network error = null (unknown — never guess).
+async function pageExists(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD', headers: { 'User-Agent': UA } });
+    if (res.status === 200) return true;
+    if (res.status === 404) return false;
+    const res2 = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml' } });
+    if (res2.status === 200) return true;
+    if (res2.status === 404) return false;
+    return null;
+  } catch { return null; }
 }
 
 function hmsToSec(s) {
@@ -322,6 +418,26 @@ async function main() {
   const state = loadJson(STATE, { backPage: 41, lastRun: null, total: catalog.length });
   const rangeMode = RANGE_START > 0 && RANGE_END >= RANGE_START;
   let skippedZh = 0; // fetched videos whose EN page shows 中文字幕
+  // ZH catalog codes (all key variants) — a plain slug whose video
+  // already lives in ZH (it HAS a chinese-subtitle version) is never
+  // added as a no-subtitle EN record.
+  const zhCodes = new Set();
+  try {
+    for (const v of loadJson(ZH_DATA, [])) for (const k of codeKeys(v.code)) zhCodes.add(k);
+  } catch {}
+  const hasZhCode = (code) => codeKeys(code).some((k) => zhCodes.has(k));
+  // Merge one parsed detail record, never erasing stored fields.
+  function mergeDetail(d) {
+    const prev = findIn(byCode, d.code);
+    if (prev) {
+      for (const [k, v] of Object.entries(prev)) {
+        if (v !== null && v !== undefined && (d[k] === null || d[k] === undefined || (Array.isArray(d[k]) && d[k].length === 0 && Array.isArray(v) && v.length))) d[k] = v;
+      }
+      d.watched = prev.watched; d.progress_sec = prev.progress_sec;
+    } else { d.watched = false; d.progress_sec = 0; }
+    deleteKeys(byCode, d.code);
+    byCode.set(d.code, d);
+  }
 
   const pages = [];
   if (rangeMode) {
@@ -379,6 +495,65 @@ async function main() {
     console.log(`page ${page}: ${fresh} new`);
     await sleep(1200);
   }
+
+  // ---- No-subtitle discovery from the general listing (/en/new) ----
+  // Plain slugs only. A slug is added ONLY when both subtitle-version
+  // pages 404 AND its code is in neither catalog. Skipped in range
+  // mode (range workers backfill the EN-subtitle listing only).
+  let nosubAdded = 0, nosubSkippedHasSub = 0, nosubSkippedKnown = 0, nosubSkippedUnknown = 0;
+  let nosubBackExhausted = false;
+  const nosubBackPage = state.nosubBackPage ?? 3; // NEW pages cover 1..2
+  if (!rangeMode) {
+    const nosubPages = [];
+    for (let p = 1; p <= NOSUB_NEW_PAGES; p++) nosubPages.push(p);
+    if (!state.nosubBackDone) for (let p = nosubBackPage; p < nosubBackPage + NOSUB_BACK_PAGES; p++) nosubPages.push(p);
+    console.log(`no-subtitle: scanning /en/new pages ${nosubPages.join(',')}`);
+    const candidates = [];
+    let prevBackSlugs = null;
+    for (const page of nosubPages) {
+      const url = `${BASE}${SECTION_NEW}?page=${page}`;
+      let html;
+      try { html = await fetchText(url); } catch (e) { console.log(`new page ${page} failed: ${e.message}`); continue; }
+      const cards = parsePlainListing(html);
+      console.log(`new page ${page}: ${cards.length} plain cards`);
+      // Beyond the real end (~page 1000) the site repeats the same
+      // tail page instead of going empty — a repeated back page means
+      // the back catalog is exhausted.
+      if (page > NOSUB_NEW_PAGES) {
+        const sig = cards.map((c) => c.slug).join(',');
+        if (prevBackSlugs !== null && sig === prevBackSlugs) { nosubBackExhausted = true; console.log(`new page ${page}: repeated tail page, back catalog exhausted`); break; }
+        prevBackSlugs = sig;
+      }
+      for (const c of cards) {
+        if (seen.has(c.code)) continue;
+        seen.add(c.code);
+        if (findIn(byCode, c.code) || hasZhCode(c.code)) { nosubSkippedKnown++; continue; }
+        candidates.push(c);
+      }
+      await sleep(1200);
+    }
+    console.log(`no-subtitle: ${candidates.length} candidates to variant-check`);
+    // Variant check: only a video with NO subtitle version at all
+    // (both -english-subtitle and -chinese-subtitle pages 404) is a
+    // no-subtitle video. Either page existing means the subtitled
+    // version owns this video (EN/ZH sync will pick it up); unknown
+    // (network error) is skipped, never guessed.
+    const checkQueue = [...candidates];
+    async function checkWorker() {
+      while (checkQueue.length) {
+        const c = checkQueue.shift();
+        const enExists = await pageExists(`${BASE}/${c.slug}-english-subtitle`);
+        const zhExists = enExists === null ? null : await pageExists(`${BASE}/${c.slug}-chinese-subtitle`);
+        if (enExists === null || zhExists === null) { nosubSkippedUnknown++; continue; }
+        if (enExists || zhExists) { nosubSkippedHasSub++; continue; }
+        toDetail.push({ ...c, version: 'none' });
+        await sleep(100);
+      }
+    }
+    await Promise.all(Array.from({ length: CONCURRENCY }, checkWorker));
+    console.log(`no-subtitle: ${toDetail.filter((t) => t.version === 'none').length} confirmed, skippedHasSub=${nosubSkippedHasSub} skippedKnown=${nosubSkippedKnown} skippedUnknown=${nosubSkippedUnknown}`);
+  }
+
   console.log(`detail fetches queued: ${toDetail.length} (cap ${MAX_DETAIL})`);
 
   let done = 0, failed = 0;
@@ -386,14 +561,16 @@ async function main() {
   async function worker() {
     while (queue.length) {
       const card = queue.shift();
+      const version = card.version || 'english-subtitle';
       try {
         // Detail page: Traditional-Chinese URL (NOT /en/).
-        const html = await fetchText(`${BASE}/${card.slug}-english-subtitle`);
-        const d = parseDetail(html, card.slug);
+        // Plain videos fetch the plain page (no suffix).
+        const html = await fetchText(version === 'none' ? `${BASE}/${card.slug}` : `${BASE}/${card.slug}-english-subtitle`);
+        const d = parseDetail(html, card.slug, version);
         d.duration_sec = hmsToSec(card.duration_text);
         if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
-        // Classify by the tag rule (this video's OWN EN page). A video
-        // whose EN page shows 中文字幕 is NOT an EN video: skip it for
+        // Classify by the tag rule (this video's OWN page). A video
+        // whose page shows 中文字幕 is NOT an EN video: skip it for
         // EN (never touch the ZH catalog — the ZH sync owns ZH records;
         // a video can legitimately live in both sections, one record
         // per subtitle version). Already-stored EN records are kept.
@@ -403,15 +580,8 @@ async function main() {
           done++;
           continue;
         }
-        const prev = findIn(byCode, d.code);
-        if (prev) {
-          for (const [k, v] of Object.entries(prev)) {
-            if (v !== null && v !== undefined && (d[k] === null || d[k] === undefined || (Array.isArray(d[k]) && d[k].length === 0 && Array.isArray(v) && v.length))) d[k] = v;
-          }
-          d.watched = prev.watched; d.progress_sec = prev.progress_sec;
-        } else { d.watched = false; d.progress_sec = 0; }
-        deleteKeys(byCode, d.code);
-        byCode.set(d.code, d);
+        if (version === 'none') nosubAdded++;
+        mergeDetail(d);
         done++;
       } catch (e) {
         failed++;
@@ -426,6 +596,46 @@ async function main() {
   const videos = sortVideos([...byCode.values()]);
   writeFileSync(OUT_FILE || DATA, JSON.stringify(videos) + '\n', 'utf8');
   shardCatalog(videos, PARTS_DIR, MANIFEST, 'data/en-parts');
+  // Whisper queue: every EN video still without COMPLETE Chinese
+  // subtitles — no complete *-whisper.json and no complete OCR .json
+  // (coverage end >= 95% of duration). Whisper is the primary route
+  // for the whole section now, so the queue is not limited to
+  // no-subtitle videos. Newest first.
+  const whisperCodes = [];
+  const subsComplete = (file, dur) => {
+    try {
+      const d = JSON.parse(readFileSync(file, 'utf8'));
+      if (!Array.isArray(d.cues) || !d.cues.length) return false;
+      const end = (d.coverage && d.coverage.end) || 0;
+      return end >= 0.95 * (dur || end);
+    } catch (e) { return false; }
+  };
+  // Whisper completeness is judged against the file's OWN audio
+  // length: some streams end early (e.g. HMN-605: 75s video, audio
+  // ends at 60s). Truncated downloads are excluded upstream
+  // (download.py aborts when >5% of segments are missing).
+  const whisperComplete = (file) => {
+    try {
+      const d = JSON.parse(readFileSync(file, 'utf8'));
+      if (!Array.isArray(d.cues) || !d.cues.length) return false;
+      const cov = d.coverage || {};
+      const end = cov.end || 0;
+      const dur = cov.duration_sec || end;
+      return end >= 0.95 * dur;
+    } catch (e) { return false; }
+  };
+  try {
+    mkdirSync(SUBS_DIR, { recursive: true });
+    for (const v of videos) {
+      const slug = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
+      const dur = v.duration_sec || 0;
+      if (whisperComplete(join(SUBS_DIR, `${slug}-whisper.json`))) continue;
+      if (subsComplete(join(SUBS_DIR, `${slug}.json`), dur)) continue;
+      whisperCodes.push(v.code);
+    }
+    writeFileSync(WHISPER_QUEUE, JSON.stringify({ updated: new Date().toISOString(), total: whisperCodes.length, codes: whisperCodes }, null, 2) + '\n', 'utf8');
+    console.log(`whisper queue: ${whisperCodes.length} videos without complete Chinese subs`);
+  } catch (e) { console.log(`whisper queue write failed: ${e.message}`); }
   if (NO_STATE) {
     console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${videos.filter((v) => v.cover_url).length} withStream=${videos.filter((v) => v.stream_url).length} (range mode, state untouched)`);
     return;
@@ -433,13 +643,15 @@ async function main() {
   const newState = {
     backPage: backExhausted ? state.backPage : state.backPage + BACK_PAGES,
     backDone: backExhausted || state.backDone || false,
+    nosubBackPage: nosubBackExhausted ? nosubBackPage : nosubBackPage + NOSUB_BACK_PAGES,
+    nosubBackDone: nosubBackExhausted || state.nosubBackDone || false,
     lastRun: new Date().toISOString(),
     total: videos.length,
     withCover: videos.filter((v) => v.cover_url).length,
     withStream: videos.filter((v) => v.stream_url).length,
   };
   writeFileSync(STATE, JSON.stringify(newState, null, 2) + '\n', 'utf8');
-  console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${newState.withCover} withStream=${newState.withStream} nextBackPage=${newState.backPage} backDone=${newState.backDone} skippedZh=${skippedZh}`);
+  console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${newState.withCover} withStream=${newState.withStream} nextBackPage=${newState.backPage} backDone=${newState.backDone} skippedZh=${skippedZh} nosubAdded=${nosubAdded} nosubSkippedHasSub=${nosubSkippedHasSub} nosubSkippedKnown=${nosubSkippedKnown} nosubSkippedUnknown=${nosubSkippedUnknown} nextNosubBackPage=${newState.nosubBackPage} nosubBackDone=${newState.nosubBackDone}`);
 }
 
 import { pathToFileURL } from 'node:url';
@@ -447,4 +659,4 @@ import { pathToFileURL } from 'node:url';
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }
-export { parseDetail, parseListing, extractStream, unpackPacked, hasZhSub };
+export { parseDetail, parseListing, parsePlainListing, pageExists, extractStream, unpackPacked, hasZhSub };
