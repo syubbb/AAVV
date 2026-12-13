@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214a">
+<link rel="stylesheet" href="style.css?v=20261214b">
 </head>
 <body>
 <header class="topbar">
@@ -51,6 +51,13 @@
         <option value="unwatched-first">未看優先</option>
       </select>
       <button id="clearFiltersBtn" class="clear-filters" type="button">清除全部篩選</button>
+    </div>
+    <!-- 已選篩選（Jing, 2026-12-14）：面板打開時，在觀看狀態列下方顯示
+         目前點過的篩選目標，每個標籤旁邊有 ✕，點 ✕ 只關那一個。
+         面板關著時，置頂浮層 #activeFilters 負責顯示同一份清單。 -->
+    <div id="panelSelected" class="panel-selected" hidden>
+      <span class="af-label">已選：</span>
+      <span id="panelSelectedItems" class="af-items"></span>
     </div>
     <div id="jableGroups"></div>
   </div>
@@ -183,7 +190,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261214f"></script>
+<script src="app.js?v=20261214g"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

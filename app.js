@@ -179,8 +179,9 @@ function applyFilters() {
   else if (filters.sort === 'unwatched-first') filtered.sort((a, b) => ((watchedSet.has(a.code) ? 1 : 0) - (watchedSet.has(b.code) ? 1 : 0)) || byNew(a, b));
   else filtered.sort(byNew); // new / updated: newest release first
   shown = 0;
-  filterBtn.textContent = activeFilterCount() ? `分類篩選 (${activeFilterCount()})` : '分類篩選';
+  filterBtn.textContent = '分類篩選';
   renderActiveFilters();
+  renderPanelSelected();
   renderCounts();
   renderGrid(true);
   scheduleWarm(); // pre-start the first visible cards' previews (see warmPreview)
@@ -354,15 +355,38 @@ jumpPageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJump
 // (while the panel is open, its own chips already show the selection);
 // the × at the pop-up's right dismisses it until the next filter change.
 let selectedPopClosed = false;
-function renderActiveFilters() {
+// One shared list of currently-selected filters, as [label, removeIt]
+// pairs, so the top pop-up and the in-panel strip below can never drift
+// apart. Every active filter is listed: Jable tags, actress, watched,
+// duration and the search query — each removes only itself.
+function selectedFilterItems() {
   const items = [];
   if (filters.actress) items.push(['女優：' + filters.actress, () => { filters.actress = ''; }]);
   [...filters.jtags].forEach((t) => items.push([t, () => { filters.jtags.delete(t); }]));
+  if (filters.watched !== 'all') items.push(['觀看狀態：' + (filters.watched === 'watched' ? '已看' : '未看'), () => { filters.watched = 'all'; }]);
+  if (filters.dur !== 'all') items.push(['片長：' + ({ under90: '90分內', '90-150': '90–150分', over150: '150分以上' })[filters.dur], () => { filters.dur = 'all'; }]);
+  if (filters.q.trim()) items.push(['搜尋：' + filters.q.trim(), () => { filters.q = ''; searchInput.value = ''; syncClearSearchBtn(); }]);
+  return items;
+}
+function renderActiveFilters() {
+  const items = selectedFilterItems();
   const pop = $('activeFilters'), itemsEl = $('activeFilterItems');
   if (!items.length) { pop.hidden = true; itemsEl.innerHTML = ''; return; }
   itemsEl.innerHTML = items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
   itemsEl.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { selectedPopClosed = false; items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
   pop.hidden = selectedPopClosed || !filterPanel.hidden;
+}
+// (2026-12-14) Same selected list, inside the filter panel just under
+// the 觀看狀態 row: while the panel is open the top pop-up is hidden,
+// so the selection is shown here instead. Each chip's ✕ removes only
+// that one filter; the rest stay selected.
+function renderPanelSelected() {
+  const el = $('panelSelected'), itemsEl = $('panelSelectedItems');
+  const items = selectedFilterItems();
+  if (!items.length) { el.hidden = true; itemsEl.innerHTML = ''; return; }
+  el.hidden = false;
+  itemsEl.innerHTML = items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
+  itemsEl.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
 }
 
 function chipHTML(values, selected) {

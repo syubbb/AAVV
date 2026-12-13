@@ -111,6 +111,13 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .selected-pop .chip { background: var(--accent); border-color: var(--accent); color: #fff; }
 .selected-pop-close { flex: 0 0 auto; width: 26px; height: 26px; min-width: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-alt); color: var(--dim); font-size: 17px; line-height: 1; cursor: pointer; padding: 0 0 1px; }
 .selected-pop-close:active { color: var(--text); }
+/* In-panel selected list (2026-12-14): just under the 觀看狀態 row,
+   same red chips with ✕ as the top pop-up; hidden when nothing selected. */
+.panel-selected { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.panel-selected[hidden] { display: none; }
+.panel-selected .af-label { font-size: 13px; color: var(--dim); white-space: nowrap; }
+.panel-selected .af-items { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 auto; min-width: 0; }
+.panel-selected .chip { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Narrow phones: shrink the page numbers so row 1 (上一頁 + numbers +
    下一頁) still fits on one row — the bar stays exactly two rows. */
 @media (max-width: 480px) {
