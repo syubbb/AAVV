@@ -351,13 +351,29 @@ function loadJson(path, fallback) {
 }
 
 function loadCatalog() {
-  if (existsSync(DATA)) return loadJson(DATA, []);
-  const out = [];
-  try {
-    const files = readdirSync(PARTS_DIR).filter((f) => /^part-\d+\.json$/.test(f)).sort();
-    for (const f of files) out.push(...loadJson(join(PARTS_DIR, f), []));
-  } catch {}
-  return out;
+  const fromParts = () => {
+    const out = [];
+    try {
+      const files = readdirSync(PARTS_DIR).filter((f) => /^part-\d+\.json$/.test(f)).sort();
+      for (const f of files) out.push(...loadJson(join(PARTS_DIR, f), []));
+    } catch {}
+    return out;
+  };
+  if (existsSync(DATA)) {
+    const v = loadJson(DATA, []);
+    // Same guard as sync.mjs (2026-12-13): if the manifest says the
+    // catalog is bigger than en-videos.json, the parts win, so a stale
+    // en-videos.json can never wipe records that only exist in parts.
+    try {
+      const man = loadJson(MANIFEST, null);
+      if (man && man.total > v.length) {
+        console.log(`en-videos.json stale (${v.length} < manifest ${man.total}): rebuilding from parts`);
+        return fromParts();
+      }
+    } catch {}
+    return v;
+  }
+  return fromParts();
 }
 
 // Section rule (2026-12-13): Chinese-section iff the video's OWN tags /

@@ -248,16 +248,36 @@ function loadJson(path, fallback) {
 }
 
 function loadCatalog() {
-  if (existsSync(DATA)) return loadJson(DATA, []);
-  // Fallback: rebuild from sharded parts (e.g. when videos.json was
-  // never pushed because it is too large for the Contents API).
-  // The site loads manifest + parts, so the parts ARE the catalog.
-  const out = [];
-  try {
-    const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
-    for (const f of files) out.push(...loadJson(join(ROOT, 'data', 'parts', f), []));
-  } catch {}
-  return out;
+  const fromParts = () => {
+    // Fallback: rebuild from sharded parts (e.g. when videos.json was
+    // never pushed because it is too large for the Contents API).
+    // The site loads manifest + parts, so the parts ARE the catalog.
+    const out = [];
+    try {
+      const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
+      for (const f of files) out.push(...loadJson(join(ROOT, 'data', 'parts', f), []));
+    } catch {}
+    return out;
+  };
+  if (existsSync(DATA)) {
+    const v = loadJson(DATA, []);
+    // Guard (2026-12-13, Jable import): videos.json is now ~19 MB and
+    // can no longer be pushed through the snapshot API (16 MiB cap), so
+    // the copy in the repo may lag behind data/parts. If the manifest
+    // says the catalog is bigger than videos.json, the parts win —
+    // otherwise the next daily sync would load the stale videos.json,
+    // re-shard from it, and wipe every record that only exists in
+    // parts (all 20,972 Jable videos).
+    try {
+      const man = loadJson(MANIFEST, null);
+      if (man && man.total > v.length) {
+        console.log(`videos.json stale (${v.length} < manifest ${man.total}): rebuilding from parts`);
+        return fromParts();
+      }
+    } catch {}
+    return v;
+  }
+  return fromParts();
 }
 
 // Section rule (2026-12-13): Chinese-section iff the video's OWN tags /

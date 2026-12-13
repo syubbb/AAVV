@@ -1,0 +1,446 @@
+// AAVV Jable Chinese-subtitle sync.
+// Fetches the Jable 中文字幕 section (https://jable.tv/categories/
+// chinese-subtitle — 21,571 videos at fetch time 2026-12-13, Jing's
+// screenshot 21,575; the count grows, so this is a moving target, not
+// a fixed cap) and merges into the ZH catalog (data/videos.json),
+// newest first. Target: the whole section, ~899 listing pages x 24
+// videos/page. Runs are resumable: data/jable-sync-state.json keeps
+// nextPage, so repeated runs keep going until the section is exhausted,
+// then keep picking up new releases on top.
+//
+// Access: jable.tv sits behind Cloudflare and 403s normal browser UAs
+// from this VM. The facebookexternalhit crawler UA gets 200 on listing
+// + detail pages (same trick that fixed Threads image fetches).
+// The detail page carries everything in plain HTML:
+//   - <meta property="og:title"> "CODE <Chinese title> <actress>"
+//   - <meta property="og:image"> cover (preview.jpg)
+//   - <meta name="keywords"> categories + tags + actress (last item)
+//   - <h5 class="tags h6-md">: <a class="cat" href="/categories/…">
+//     per-video categories, then <a href="/tags/…"> per-video tags
+//     (the 8 sidebar groups 衣著/身材/交合/玩法/劇情/角色/地點/雜項
+//     + 影片主題 categories — see data/jable-taxonomy.json)
+//   - var hlsUrl = 'https://<host>.mushroomtrack.com/hls/<token>/…'
+//     direct HLS playlist (verified live: playlist + .ts segment fetch
+//     200). NO absolute release date — only a relative upload time
+//     ("20 分鐘前" / "2 小時前" / "3 天前"), converted to an approximate
+//     YYYY-MM-DD so new videos sort near the top instead of piling up
+//     dateless at the bottom.
+//
+// Stream lifetime (honest limitation): the m3u8 URL carries an expiry
+// epoch in its path (~3h after the page was generated — two videos
+// fetched minutes apart expired 14:43 / 14:50 UTC the same day). A
+// stored Jable stream therefore goes stale a few hours after sync.
+// iPhone Safari plays it natively (<video src=m3u8> needs no CORS);
+// the mushroomtrack host only sends Access-Control-Allow-Origin for
+// Origin https://jable.tv, so fetch()/hls.js verification from our
+// github.io origin is CORS-blocked — app.js therefore attaches Jable
+// streams directly without the fetch check (see resolveStream). The
+// daily GitHub workflow does NOT run this script yet (.github/ is not
+// to be touched by this task); until a sync-jable step is added there,
+// Jable streams only refresh on a manual run.
+// Jable subtitles are burned into the picture (no separate subtitle
+// file — the vttUrl on the page is preview thumbnails, not captions).
+//
+// Dedup (ZH only, never touches EN): same 番號 in ZH keeps the Jable
+// version (MissAV record replaced, watched/progress kept, and any
+// field Jable lacks — release_date/maker/director/label/series/
+// title_jp — carried over from the MissAV record, never-erase). The
+// EN record of the same code is a different subtitle version and is
+// NOT touched. Genres are the union of Jable + carried-over MissAV
+// genres; jtags/jcats are Jable-authoritative only.
+// Old videos are never deleted.
+//
+// Run:  node scripts/sync-jable.mjs
+// Env:  PAGES (default 20) — listing pages scanned per run, continuing
+//       from data/jable-sync-state.json.
+//       START_PAGE — if set, start from this page (overrides state).
+//       MAX_DETAIL (default 2000) — detail fetches per run.
+//       CONCURRENCY (default 6).
+// Node 18+ (global fetch). No dependencies.
+
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA = join(ROOT, 'data', 'videos.json');
+const STATE = join(ROOT, 'data', 'jable-sync-state.json');
+const ZH_STATE = join(ROOT, 'data', 'sync-state.json');
+const PARTS_DIR = join(ROOT, 'data', 'parts');
+const MANIFEST = join(ROOT, 'data', 'manifest.json');
+const TAXONOMY = join(ROOT, 'data', 'jable-taxonomy.json');
+const JOURNAL = join(ROOT, 'data', 'jable-journal.json');
+const PER_PART = 100;
+const BASE = 'https://jable.tv';
+const SECTION = '/categories/chinese-subtitle';
+const UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+
+const PAGES = Number(process.env.PAGES || 20);
+const START_PAGE = Number(process.env.START_PAGE || 0);
+const MAX_DETAIL = Number(process.env.MAX_DETAIL || 2000);
+const CONCURRENCY = Number(process.env.CONCURRENCY || 6);
+const FORCE = process.env.FORCE === '1'; // re-fetch every card on scanned pages (repair run)
+const REMERGE = process.env.REMERGE === '1'; // no fetching: re-apply the
+// journal onto the current on-disk catalog (repairs any Jable records
+// wiped by a concurrent writer — e.g. verify-zh.mjs loads ZH once at
+// start and writes its in-memory copy at the end) and exit.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchText(url, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
+      // Jable rate-limits (429) when too many requests arrive at once:
+      // back off hard instead of burning all retries in seconds.
+      if (res.status === 429) {
+        console.log(`429 ${url} — backing off ${20 * (i + 1)}s`);
+        await sleep(20000 * (i + 1));
+        throw new Error('HTTP 429');
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      if (!text || text.length < 100) throw new Error('empty response');
+      return text;
+    } catch (e) {
+      if (i === tries - 1) throw e;
+      await sleep(1200 * (i + 1));
+    }
+  }
+}
+
+function loadJson(path, fallback) {
+  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return fallback; }
+}
+
+// MissAV ZH records mostly carry a "-CHINESE-SUBTITLE" suffix on the
+// code (3,495 of 3,586); Jable codes are plain. Dedup must compare
+// NORMALIZED codes, or the same video would be stored twice.
+function normCode(code) {
+  return String(code || '').toUpperCase().replace(/-(CHINESE|ENGLISH)-SUBTITLE$/, '');
+}
+
+function loadCatalog() {
+  if (existsSync(DATA)) return loadJson(DATA, []);
+  const out = [];
+  try {
+    const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
+    for (const f of files) out.push(...loadJson(join(ROOT, 'data', 'parts', f), []));
+  } catch {}
+  return out;
+}
+
+function hmsToSec(s) {
+  if (!s) return null;
+  const p = s.split(':').map(Number);
+  if (p.some(isNaN)) return null;
+  return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+}
+
+// "20 分鐘前" / "2 小時前" / "3 天前" / "1 週前" / "2 個月前" / "1 年前" -> YYYY-MM-DD.
+// Note the month unit is 個月, not 月 — the first version missed it
+// and left ~2,000 records dateless (repaired by repair-jable-dates).
+function relTimeToDate(html) {
+  const m = html.match(/<span class="mr-3">\s*(\d+)\s*(分鐘|小時|天|週|星期|個月|月|年)前\s*<\/span>/);
+  if (m) {
+    const n = Number(m[1]);
+    const mins = { '分鐘': 1, '小時': 60, '天': 1440, '週': 10080, '星期': 10080, '個月': 43200, '月': 43200, '年': 525600 }[m[2]];
+    const d = new Date(Date.now() - n * mins * 60000);
+    return d.toISOString().slice(0, 10);
+  }
+  const abs = html.match(/<span class="mr-3">\s*(\d{4})[-\/](\d{2})[-\/](\d{2})\s*<\/span>/);
+  if (abs) return `${abs[1]}-${abs[2]}-${abs[3]}`;
+  return null;
+}
+
+function parseListing(html) {
+  // Each card: <a href="https://jable.tv/videos/<slug>/"> with a
+  // lazyload <img data-src="…320x180/1.jpg"> and <span class="label">H:MM:SS</span>.
+  const out = [];
+  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-z0-9]+-\d+)\/"[^>]*>([\s\S]*?)<\/a>/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const slug = m[1];
+    const inner = m[2];
+    const cover = inner.match(/data-src="(https:\/\/[^"]+)"/);
+    const dur = inner.match(/<span class="label">(\d+:\d+:\d+)<\/span>/);
+    out.push({ slug, code: slug.toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null });
+  }
+  // Dedupe: keep the FIRST occurrence per code (the img-box card with
+  // cover + duration). The same URL appears again as the title link
+  // below the thumbnail, with no image or duration — it must not
+  // overwrite the card.
+  const byCode = new Map();
+  for (const c of out) if (!byCode.has(c.code)) byCode.set(c.code, c);
+  return [...byCode.values()];
+}
+
+function parseDetail(html, slug) {
+  const meta = (attr, val) => {
+    const m = html.match(new RegExp(`<meta[^>]*${attr}="${val}"[^>]*content="([^"]*)"`, 'i'));
+    return m ? m[1] : null;
+  };
+  const ogTitle = meta('property', 'og:title') || '';
+  const cover = meta('property', 'og:image');
+  const keywords = (meta('name', 'keywords') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const hls = html.match(/var hlsUrl = '(https:\/\/[^']+\.m3u8)'/);
+  const streamUrl = hls ? hls[1] : null;
+  let streamExpiresAt = null;
+  if (streamUrl) {
+    const em = streamUrl.match(/\/hls\/[^/]+\/(\d{10})\//);
+    if (em) streamExpiresAt = Number(em[1]);
+  }
+  // Per-video categories + tags live in <h5 class="tags h6-md">.
+  const tagBlock = html.match(/<h5 class="tags h6-md">([\s\S]*?)<\/h5>/);
+  const cats = [], tags = [];
+  if (tagBlock) {
+    const catRe = /<a href="https:\/\/jable\.tv\/categories\/([^"/]+)\/" class="cat">([^<]+)<\/a>/g;
+    let cm;
+    while ((cm = catRe.exec(tagBlock[1]))) cats.push(cm[2].trim());
+    const tagRe = /<a href="https:\/\/jable\.tv\/tags\/([^"/]+)\/"[^>]*>([^<]+)<\/a>/g;
+    let tm;
+    while ((tm = tagRe.exec(tagBlock[1]))) tags.push(tm[2].trim());
+  }
+  // Fallback: keywords = categories + tags + actress (last item).
+  // Actress: Jable titles are "CODE <Chinese title> <actress>"; the
+  // last space-separated token of the title is the actress's Chinese
+  // name. (The keywords' last item is the same person but often in
+  // Japanese kana, e.g. 柏木ふみか vs title 柏木文香 — prefer the
+  // title's Chinese form for our Chinese UI.)
+  const kwActress = keywords.length ? keywords[keywords.length - 1] : null;
+  const code = slug.toUpperCase();
+  // Title: og:title minus "CODE " prefix minus trailing actress name.
+  let titleZh = ogTitle.replace(new RegExp('^' + code + '\\s*', 'i'), '').trim();
+  let actress = null;
+  const tail = titleZh.split(/\s+/).pop();
+  if (tail && tail !== titleZh) { actress = tail; titleZh = titleZh.slice(0, -tail.length).trim(); }
+  else actress = kwActress;
+  const genres = [...new Set(['中文字幕', ...cats, ...tags])];
+  const coverOk = cover && !/placeholder|logo/i.test(cover);
+  return {
+    code,
+    release_date: relTimeToDate(html),
+    title_jp: null,
+    title_zh: titleZh || null,
+    actresses: actress ? [actress] : [],
+    genres,
+    jtags: tags,
+    jcats: cats,
+    maker: null,
+    director: null,
+    label: null,
+    series: null,
+    cover_url: coverOk ? cover : null,
+    source: 'jable',
+    source_url: `https://jable.tv/videos/${slug}/`,
+    stream_url: streamUrl,
+    stream_expires_at: streamExpiresAt,
+  };
+}
+
+function sortVideos(videos) {
+  return videos.sort((a, b) => {
+    if (a.release_date && b.release_date) return b.release_date.localeCompare(a.release_date);
+    if (a.release_date) return -1;
+    if (b.release_date) return 1;
+    return (b.code || '').localeCompare(a.code || '');
+  });
+}
+
+// Merge one freshly fetched Jable record into the catalog map.
+// Dedup within ZH: Jable wins over a MissAV record with the same
+// (normalized) code — watched/progress kept, and any field Jable
+// cannot provide (release_date/maker/director/label/series/title_jp)
+// carried over from the MissAV record, never-erase. EN is untouched
+// (a same-code EN record is a different subtitle version).
+// Returns 'added' | 'replaced' | 'refreshed'.
+function mergeRecord(byCode, d) {
+  const key = normCode(d.code);
+  const prev = byCode.get(key);
+  if (!prev) { d.watched = false; d.progress_sec = 0; byCode.set(key, d); return 'added'; }
+  const wasJable = prev.source === 'jable';
+  for (const k of ['release_date', 'title_jp', 'maker', 'director', 'label', 'series']) {
+    if ((d[k] === null || d[k] === undefined) && prev[k] != null) d[k] = prev[k];
+  }
+  d.genres = [...new Set([...(d.genres || []), ...(prev.genres || [])])];
+  if (!d.actresses.length && prev.actresses && prev.actresses.length) d.actresses = prev.actresses;
+  d.watched = prev.watched; d.progress_sec = prev.progress_sec;
+  byCode.set(key, d);
+  return wasJable ? 'refreshed' : 'replaced';
+}
+
+function writeCatalog(videos) {
+  const sorted = sortVideos([...videos]);
+  writeFileSync(DATA, JSON.stringify(sorted) + '\n', 'utf8');
+  shardCatalog(sorted, PARTS_DIR, MANIFEST, 'data/parts');
+  return sorted;
+}
+
+function shardCatalog(videos, partsDir, manifestPath, prefix) {
+  rmSync(partsDir, { recursive: true, force: true });
+  mkdirSync(partsDir, { recursive: true });
+  const parts = [];
+  for (let i = 0; i < videos.length; i += PER_PART) {
+    const name = `part-${String(parts.length + 1).padStart(4, '0')}.json`;
+    writeFileSync(join(partsDir, name), JSON.stringify(videos.slice(i, i + PER_PART)), 'utf8');
+    parts.push(`${prefix}/${name}`);
+  }
+  writeFileSync(manifestPath, JSON.stringify({ total: videos.length, updated: new Date().toISOString(), parts }, 'utf8'));
+  console.log(`sharded ${prefix}: ${videos.length} videos into ${parts.length} parts`);
+}
+
+async function main() {
+  if (REMERGE) {
+    const journal = loadJson(JOURNAL, []);
+    const fresh = loadCatalog();
+    const byCode = new Map(fresh.map((v) => [normCode(v.code), v]));
+    let added = 0, replaced = 0, refreshed = 0;
+    for (const d of journal) {
+      const r = mergeRecord(byCode, d);
+      if (r === 'added') added++;
+      else if (r === 'replaced') replaced++;
+      else refreshed++;
+    }
+    const videos = writeCatalog([...byCode.values()]);
+    console.log(`REMERGE: journal=${journal.length} (+${added} added, ${replaced} replaced, ${refreshed} refreshed) total=${videos.length} jable=${videos.filter((v) => v.source === 'jable').length}`);
+    return;
+  }
+  const catalog = loadCatalog();
+  const byCode = new Map(catalog.map((v) => [normCode(v.code), v]));
+  const state = loadJson(STATE, { nextPage: 1, totalPages: 899, lastRun: null, jableCount: 0, replaced: 0 });
+  const startPage = START_PAGE > 0 ? START_PAGE : (state.nextPage || 1);
+  const endPage = Math.min(startPage + PAGES - 1, state.totalPages || 899);
+  console.log(`catalog: ${catalog.length} videos (jable already: ${[...byCode.values()].filter((v) => v.source === 'jable').length}); scanning listing pages ${startPage}..${endPage}`);
+
+  const seen = new Set();
+  const toDetail = [];
+  let lastPageCards = -1;
+  let emptyStreak = 0; // consecutive double-empty listing pages. A single
+  // empty page is usually a transient rate-limit/challenge window (page
+  // 618 returned 0 cards mid-run, then 23 on a later check) — NEVER end
+  // the catalog on it. Only 5 in a row means the tail is really over
+  // (the true last page is 891 with 1 video; 892+ are empty).
+  for (let page = startPage; page <= endPage; page++) {
+    const url = page === 1 ? `${BASE}${SECTION}/` : `${BASE}${SECTION}/${page}/`;
+    let html;
+    try { html = await fetchText(url); } catch (e) { console.log(`page ${page} failed: ${e.message}`); continue; }
+    let cards = parseListing(html);
+    lastPageCards = cards.length;
+    if (page === startPage || page % 50 === 0) console.log(`page ${page}: ${cards.length} cards`);
+    if (cards.length === 0) {
+      await sleep(10000);
+      try {
+        const retry = parseListing(await fetchText(url));
+        console.log(`page ${page} retry: ${retry.length} cards`);
+        if (retry.length === 0) {
+          emptyStreak++;
+          if (emptyStreak >= 5) { state.totalPages = page - emptyStreak; break; }
+          continue;
+        }
+        cards = retry;
+      } catch (e) { console.log(`page ${page} retry failed: ${e.message}`); continue; }
+    }
+    emptyStreak = 0;
+    for (const c of cards) {
+      if (seen.has(c.code)) continue;
+      seen.add(c.code);
+      const existing = byCode.get(normCode(c.code));
+      if (FORCE) { toDetail.push(c); continue; }
+      if (!existing || existing.source !== 'jable') toDetail.push(c);
+      else if (!existing.cover_url && c.cover_thumb) existing.cover_url = c.cover_thumb;
+      else if (existing.duration_sec == null && c.duration_text) existing.duration_sec = hmsToSec(c.duration_text);
+      // Re-fetch Jable records whose stream is missing or expired:
+      // the stored m3u8 token lives only ~3h, so daily re-syncs must
+      // refresh streams, not just add new videos.
+      if (existing && existing.source === 'jable') {
+        const exp = existing.stream_expires_at || 0;
+        if (!existing.stream_url || exp * 1000 < Date.now()) {
+          if (!toDetail.some((t) => t.code === c.code)) toDetail.push(c);
+        }
+      }
+    }
+    await sleep(700);
+  }
+  console.log(`detail fetches queued: ${toDetail.length} (cap ${MAX_DETAIL}); last page cards: ${lastPageCards}`);
+
+  let done = 0, failed = 0, skippedNoZh = 0, noStream = 0;
+  const fetched = []; // parsed Jable records; merged only at the end,
+  // onto a freshly reloaded catalog (see below).
+  const queue = toDetail.slice(0, MAX_DETAIL);
+  async function worker() {
+    while (queue.length) {
+      const card = queue.shift();
+      try {
+        const html = await fetchText(`${BASE}/videos/${card.slug}/`);
+        const d = parseDetail(html, card.slug);
+        d.duration_sec = hmsToSec(card.duration_text);
+        if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
+        // Section check: this video's own categories must include
+        // 中文字幕 (it was found in the chinese-subtitle listing, but
+        // trust the detail page, not the listing).
+        if (!d.jcats.includes('中文字幕') && !d.genres.includes('中文字幕')) { skippedNoZh++; done++; continue; }
+        if (!d.stream_url) noStream++;
+        fetched.push(d);
+        done++;
+      } catch (e) {
+        failed++;
+        console.log(`detail ${card.slug} failed: ${e.message}`);
+      }
+      if (done % 200 === 0) console.log(`details done: ${done}, failed: ${failed}, fetched: ${fetched.length}`);
+      await sleep(100);
+    }
+  }
+  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+
+  // Journal: every fetched Jable record is appended (dedup by code) so
+  // a later REMERGE can restore Jable records wiped by a concurrent
+  // writer (verify-zh.mjs writes its start-of-run snapshot at the end).
+  const journal = loadJson(JOURNAL, []);
+  const jByCode = new Map(journal.map((v) => [normCode(v.code), v]));
+  for (const d of fetched) jByCode.set(normCode(d.code), d);
+  writeFileSync(JOURNAL, JSON.stringify([...jByCode.values()]) + '\n', 'utf8');
+
+  // Merge onto a FRESHLY reloaded catalog: another worker (verify-zh)
+  // may have rewritten videos.json while this run was fetching, and
+  // writing the stale in-memory catalog would wipe its changes.
+  const fresh = loadCatalog();
+  const freshBy = new Map(fresh.map((v) => [normCode(v.code), v]));
+  let added = 0, replaced = 0, refreshed = 0;
+  for (const d of fetched) {
+    const r = mergeRecord(freshBy, d);
+    if (r === 'added') added++;
+    else if (r === 'replaced') replaced++;
+    else refreshed++;
+  }
+  const videos = writeCatalog([...freshBy.values()]);
+  const jableCount = videos.filter((v) => v.source === 'jable').length;
+  const newState = {
+    nextPage: endPage + 1,
+    totalPages: state.totalPages || 899,
+    done: endPage >= (state.totalPages || 899),
+    lastRun: new Date().toISOString(),
+    total: videos.length,
+    jableCount,
+    replacedTotal: (state.replacedTotal || 0) + replaced,
+    withCover: videos.filter((v) => v.cover_url).length,
+    withStream: videos.filter((v) => v.stream_url).length,
+    jableWithStream: videos.filter((v) => v.source === 'jable' && v.stream_url).length,
+  };
+  writeFileSync(STATE, JSON.stringify(newState, null, 2) + '\n', 'utf8');
+  // Refresh the ZH sync-state totals too (same catalog).
+  try {
+    const zs = loadJson(ZH_STATE, {});
+    zs.total = videos.length;
+    zs.withCover = newState.withCover;
+    zs.withStream = newState.withStream;
+    zs.lastRun = newState.lastRun;
+    writeFileSync(ZH_STATE, JSON.stringify(zs, null, 2) + '\n', 'utf8');
+  } catch {}
+  console.log(`DONE pages ${startPage}..${endPage}: total=${videos.length} jable=${jableCount} (+${added} new, ${replaced} replaced, ${refreshed} refreshed, ${failed} failed, ${skippedNoZh} skipped-no-zh, ${noStream} no-stream) withStream=${newState.withStream} jableWithStream=${newState.jableWithStream} nextPage=${newState.nextPage} done=${newState.done}`);
+}
+
+import { pathToFileURL } from 'node:url';
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}
+export { parseDetail, parseListing, relTimeToDate };

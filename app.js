@@ -49,6 +49,7 @@ const grid = $('grid'), searchInput = $('searchInput'), clearSearchBtn = $('clea
   filterPanel = $('filterPanel'), filterFooter = $('filterFooter'), genreChips = $('genreChips'),
   makerChips = $('makerChips'), directorChips = $('directorChips'),
   labelChips = $('labelChips'), actressChips = $('actressChips'),
+  jableGroupsEl = $('jableGroups'),
   sortSelect = $('sortSelect'), activeFilters = $('activeFilters'),
   countLine = $('countLine'), syncLine = $('syncLine'),
   emptyState = $('emptyState'), moreBtn = $('moreBtn');
@@ -75,7 +76,30 @@ let progressMap = progressStore[section];
 const saveWatched = () => localStorage.setItem(section === 'en' ? LS_WATCHED_EN : LS_WATCHED, JSON.stringify([...watchedSet]));
 const saveProgress = () => localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap));
 
-const filters = { q: '', genres: new Set(), maker: '', actress: '', director: '', label: '', watched: 'all', dur: 'all', sort: 'new' };
+const filters = { q: '', genres: new Set(), jtags: new Set(), maker: '', actress: '', director: '', label: '', watched: 'all', dur: 'all', sort: 'new' };
+
+// ---------- Jable 分類 (data/jable-taxonomy.json) ----------
+// Jable's sidebar taxonomy: 影片主題 (12 categories) + 8 tag groups
+// (衣著/身材/交合/玩法/劇情/角色/地點/雜項), 123 tags total. Every
+// video carries its Jable tags in jtags (tags) + jcats (categories) —
+// Jable videos from their own detail page, MissAV videos derived from
+// their genres (exact match + a small synonym map, see
+// scripts/apply-jable-cats.mjs). jableTagsOf() is the filterable set.
+function jableTagsOf(v) {
+  return [...new Set([...(v.jcats || []), ...(v.jtags || [])])];
+}
+const isJable = (v) => v.source === 'jable' || /mushroomtrack\.com/i.test(v.stream_url || '');
+let jableTaxonomy = null, jableTaxonomyPromise = null;
+function ensureJableTaxonomy() {
+  if (!jableTaxonomyPromise) {
+    jableTaxonomyPromise = fetch('data/jable-taxonomy.json')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { jableTaxonomy = j; renderJableGroups(); syncPanel(); })
+      .catch(() => { /* taxonomy missing: fall back to ungrouped tags */ });
+  }
+  return jableTaxonomyPromise;
+}
+ensureJableTaxonomy();
 
 function fmtHMS(sec) {
   if (sec == null || isNaN(sec)) return '0:00:00';
@@ -112,7 +136,7 @@ function norm(s) {
 }
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
 function activeFilterCount() {
-  return filters.genres.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
+  return filters.genres.size + filters.jtags.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
     + (filters.director ? 1 : 0) + (filters.label ? 1 : 0)
     + (filters.watched !== 'all' ? 1 : 0) + (filters.dur !== 'all' ? 1 : 0)
     + (filters.q.trim() ? 1 : 0);
@@ -133,6 +157,10 @@ function applyFilters() {
     // Genre/tag chips are OR (union): a video shows if it matches ANY selected tag,
     // not only if it matches ALL of them.
     if (filters.genres.size && ![...(filters.genres)].some((g) => (v.genres || []).includes(g))) return false;
+    // Jable 分類 chips are OR too, against the video's Jable tags
+    // (jtags + jcats). A video with no Jable tags never matches a
+    // selected Jable tag.
+    if (filters.jtags.size && ![...(filters.jtags)].some((t) => jableTagsOf(v).includes(t))) return false;
     if (filters.maker && v.maker !== filters.maker) return false;
     if (filters.actress && !(v.actresses || []).includes(filters.actress)) return false;
     if (filters.director && v.director !== filters.director) return false;
@@ -309,6 +337,7 @@ function renderActiveFilters() {
   if (filters.director) items.push(['導演：' + filters.director, () => { filters.director = ''; }]);
   if (filters.label) items.push(['標籤：' + filters.label, () => { filters.label = ''; }]);
   [...filters.genres].forEach((g) => items.push([g, () => { filters.genres.delete(g); }]));
+  [...filters.jtags].forEach((t) => items.push([t, () => { filters.jtags.delete(t); }]));
   if (!items.length) { activeFilters.innerHTML = ''; return; }
   activeFilters.innerHTML = '<span class="af-label">篩選中：</span>' + items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
   activeFilters.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
@@ -322,6 +351,7 @@ function syncPanel() {
   document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.dur));
   sortSelect.value = filters.sort;
   genreChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.genres.has(c.dataset.v)));
+  if (jableGroupsEl) jableGroupsEl.querySelectorAll('.chip:not(.more-chip)').forEach((c) => c.classList.toggle('on', filters.jtags.has(c.dataset.v)));
   makerChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.maker === c.dataset.v));
   directorChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.director === c.dataset.v));
   labelChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.label === c.dataset.v));
@@ -369,6 +399,40 @@ function buildFacets() {
   renderChipGroup(directorChips, all(directors), 'director', 20, (v) => filters.director === v, single('director'));
   renderChipGroup(labelChips, all(labels), 'label', 20, (v) => filters.label === v, single('label'));
   renderChipGroup(actressChips, all(actresses), 'actress', 20, (v) => filters.actress === v, single('actress'));
+  renderJableGroups();
+}
+
+// ---------- Jable 分類 filter groups ----------
+// One chip group per taxonomy group (影片主題 / 衣著 / 身材 / 交合 /
+// 玩法 / 劇情 / 角色 / 地點 / 雜項), each showing only the tags that
+// actually occur in the current section's catalog, most common first,
+// expandable like the other groups. Same usage as the 類型 chips:
+// tap to toggle (OR within the group), tap again to remove.
+function renderJableGroups() {
+  if (!jableGroupsEl) return;
+  const counts = new Map();
+  for (const v of videos) for (const t of jableTagsOf(v)) counts.set(t, (counts.get(t) || 0) + 1);
+  if (!counts.size) { jableGroupsEl.innerHTML = ''; return; }
+  const groups = jableTaxonomy && jableTaxonomy.groups && jableTaxonomy.groups.length
+    ? jableTaxonomy.groups
+    : [{ name: 'Jable 分類', kind: 'tag', tags: [...counts.keys()].map((name) => ({ slug: name, name })) }];
+  const onToggle = (t) => {
+    filters.jtags.has(t) ? filters.jtags.delete(t) : filters.jtags.add(t);
+    syncPanel(); applyFilters();
+  };
+  jableGroupsEl.innerHTML = groups.map((g, i) => {
+    const names = g.tags.map((t) => t.name).filter((n) => counts.has(n));
+    if (!names.length) return '';
+    names.sort((a, b) => counts.get(b) - counts.get(a));
+    return `<div class="filter-group"><h3>${esc(g.name)}</h3><div class="chips" data-jgroup="${i}"></div></div>`;
+  }).join('');
+  jableGroupsEl.querySelectorAll('[data-jgroup]').forEach((el) => {
+    const g = groups[Number(el.dataset.jgroup)];
+    const names = g.tags.map((t) => t.name).filter((n) => counts.has(n));
+    names.sort((a, b) => counts.get(b) - counts.get(a));
+    renderChipGroup(el, names, 'jable:' + g.name, 20, (t) => filters.jtags.has(t), onToggle);
+  });
+  syncPanel();
 }
 
 // ---------- Player ----------
@@ -459,6 +523,13 @@ function openVideo(code, opts = {}) {
   $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
   $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
   $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closeToList(); filters.genres = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
+  // Jable 分類 chips (same tap-to-filter usage as the 類型 chips).
+  const jt = jableTagsOf(v).filter((t) => t !== '中文字幕' && t !== '英文字幕');
+  const pJ = $('pJable');
+  if (pJ) {
+    pJ.innerHTML = jt.map((t) => `<button class="chip" data-g="${esc(t)}" type="button">${esc(t)}</button>`).join('');
+    pJ.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closeToList(); filters.jtags = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
+  }
   $('pMeta').querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
     closeToList();
     const f = b.dataset.f, val = b.dataset.v;
@@ -469,7 +540,7 @@ function openVideo(code, opts = {}) {
     syncPanel(); applyFilters(); window.scrollTo({ top: 0 });
   }));
   const src = $('sourceLink');
-  if (v.source_url) { src.href = v.source_url; src.style.display = ''; } else src.style.display = 'none';
+  if (v.source_url) { src.href = v.source_url; src.textContent = isJable(v) ? 'Jable 原始頁面' : 'MissAV 原始頁面'; src.style.display = ''; } else src.style.display = 'none';
   updateWatchedBtn();
   jumpInput.value = '';
   jumpError.hidden = true;
@@ -813,6 +884,21 @@ function attachStream(url, v) {
 }
 async function resolveStream(v) {
   showStreamState('loading', '正在取得播放來源…');
+  // Jable: the stored mushroomtrack playlist is attached DIRECTLY,
+  // with no fetch() liveness check. The host only sends
+  // Access-Control-Allow-Origin for Origin https://jable.tv, so a
+  // fetch() from this site is always CORS-blocked (it would look dead
+  // even when the stream is fine), and the detail page cannot be
+  // re-fetched in the browser either. iPhone Safari plays the m3u8
+  // natively from a <video> element, which needs no CORS; if the
+  // token has expired (~3h after sync) the video errors and the error
+  // state below is shown. Desktop Chrome via hls.js cannot play it
+  // (same CORS wall) — a Jable-side limitation, not a bug here.
+  if (isJable(v)) {
+    if (v.stream_url) { attachStream(v.stream_url, v); return; }
+    showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
+    return;
+  }
   // 1) Stored URL, verified live.
   if (v.stream_url) {
     try {
@@ -1189,6 +1275,9 @@ function previewActive() { return previews.size > 0; }
 // #EXTM3U); (2) only if it is missing or dead, re-fetch the detail page
 // in the browser and unpack the player script. Returns a URL or null.
 async function resolvePreviewStream(v) {
+  // Jable: return the stored playlist directly — see resolveStream
+  // for why no fetch() check or detail re-fetch is possible here.
+  if (isJable(v)) return v.stream_url || null;
   if (v.stream_url) {
     try {
       const r = await fetchWithTimeout(v.stream_url, 8000);
@@ -1501,7 +1590,7 @@ document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListe
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });
 $('clearFiltersBtn').addEventListener('click', () => {
-  filters.genres = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
+  filters.genres = new Set(); filters.jtags = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
   filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   syncPanel(); applyFilters();
 });
@@ -1583,7 +1672,7 @@ function switchSection(next) {
   progressMap = progressStore[section];
   videos = catalogs[section] || [];
   manifestUpdated = manifestUpdatedBy[section];
-  filters.genres = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
+  filters.genres = new Set(); filters.jtags = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
   filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => {
     const on = b.dataset.section === section;
