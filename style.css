@@ -97,14 +97,14 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 
 /* Main content: extra bottom padding so the fixed page bar never covers the last cards / Load More button */
 .main { max-width: 1152px; margin: 0 auto; padding: 0 12px 110px; }
-.count-line { font-size: 18px; margin: 14px 0 4px; }
+.count-line { font-size: 18px; margin: 14px 0 4px; white-space: nowrap; overflow: hidden; }
 .sync-line { font-size: 16px; color: var(--dim); margin: 0 0 8px; }
 .active-filters { display: none; } /* removed: selected filters no longer render as an in-flow row */
-/* Selected-filters pop-up, anchored at the very top inside the sticky
-   header. Absolutely positioned, so it overlays the list below and can
-   never push the 更新串流 button (or anything else) down. Solid
-   background, nothing behind it shows through. */
-.selected-pop { position: absolute; top: 100%; left: 12px; right: 12px; max-width: 1128px; margin: 0 auto; background: #17171c; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; z-index: 35; box-shadow: 0 8px 24px rgba(0,0,0,.55); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* Selected-filters strip, in-flow at the very top inside the sticky
+   header (2026-12-14): it takes layout space and pushes the content
+   below down, so it can never cover the 片單已更新 line or anything
+   behind it. Solid background, nothing behind it shows through. */
+.selected-pop { width: calc(100% - 24px); max-width: 1128px; margin: 0 auto 8px; padding: 8px 12px; max-height: 120px; overflow-y: auto; background: #17171c; border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0,0,0,.55); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .selected-pop[hidden] { display: none; }
 .selected-pop .af-label { font-size: 13px; color: var(--dim); white-space: nowrap; }
 .selected-pop .af-items { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 auto; min-width: 0; }

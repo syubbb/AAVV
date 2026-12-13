@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214b">
+<link rel="stylesheet" href="style.css?v=20261214c">
 </head>
 <body>
 <header class="topbar">
@@ -20,10 +20,12 @@
     <button id="filterBtn" class="btn ghost" type="button">分類篩選</button>
     <button id="bulkRefreshBtn" class="btn ghost" type="button">更新串流</button>
   </div>
-  <!-- Selected filters pop up HERE, at the top, as an overlay inside the
-       sticky header — never as an in-flow row, so they can never push
-       the 更新串流 button (or anything else) down. Each item has its
-       own ✕ to cancel; the × at the right dismisses the whole pop-up. -->
+  <!-- Selected filters pop up HERE, at the top, as an in-flow row inside
+       the sticky header: it takes layout space and pushes the content
+       below (count line, 片單已更新 line, video list) down instead of
+       floating over it — it must never cover anything behind it.
+       Each item has its own ✕ to cancel; the × at the right dismisses
+       the whole strip. -->
   <div id="activeFilters" class="selected-pop" hidden>
     <span class="af-label">已選擇：</span>
     <span id="activeFilterItems" class="af-items"></span>
@@ -190,7 +192,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261214g"></script>
+<script src="app.js?v=20261214h"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

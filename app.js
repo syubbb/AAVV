@@ -187,10 +187,21 @@ function applyFilters() {
   scheduleWarm(); // pre-start the first visible cards' previews (see warmPreview)
 }
 
+function fitCountLine() {
+  // (2026-12-14) The count line must never wrap to a second line:
+  // shrink the font until the whole line fits — more digits, smaller font.
+  countLine.style.fontSize = '';
+  let size = 18;
+  while (size > 11 && countLine.scrollWidth > countLine.clientWidth) {
+    size -= 1;
+    countLine.style.fontSize = size + 'px';
+  }
+}
 function renderCounts() {
   let t = `共 ${videos.length} 部 · 已看 ${watchedSet.size} 部`;
   if (activeFilterCount()) t += ` · 符合篩選 ${filtered.length} 部`;
   countLine.textContent = t;
+  fitCountLine();
   syncLine.textContent = fmtSyncDate(manifestUpdated);
 }
 
@@ -289,6 +300,7 @@ window.addEventListener('resize', () => {
   pagerResizeTimer = setTimeout(() => {
     const narrow = window.innerWidth < 480;
     if (narrow !== pagerNarrow) { pagerNarrow = narrow; renderPager(); }
+    fitCountLine(); // count line must stay on one line after any resize
   }, 200);
 });
 function gotoPage(p) {
@@ -346,14 +358,14 @@ nextPageBtn.addEventListener('click', () => gotoPage(currentPage() + 1));
 jumpPageBtn.addEventListener('click', doJumpPage);
 jumpPageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJumpPage(); });
 
-// ---------- Selected filters: a pop-up at the very top, NOT an in-flow
-// row. The old "篩選中：" row in <main> pushed content (and, with the
-// growing 分類篩選 (N) label, the 更新串流 button) down. Now the
-// selection lives in an absolutely-positioned overlay inside the sticky
-// header: it pops up at the top, each item has its own ✕, and it never
-// takes layout space. It only shows while the filter panel is closed
-// (while the panel is open, its own chips already show the selection);
-// the × at the pop-up's right dismisses it until the next filter change.
+// ---------- Selected filters: an in-flow strip at the very top, inside
+// the sticky header. The old absolutely-positioned overlay floated over
+// the content below (it covered the 片單已更新 line). Now the strip
+// takes layout space, so showing it pushes the count/sync lines and
+// the video list down instead of covering them. It only shows while
+// the filter panel is closed (while the panel is open, its own chips
+// already show the selection); the × at the strip's right dismisses
+// it until the next filter change.
 let selectedPopClosed = false;
 // One shared list of currently-selected filters, as [label, removeIt]
 // pairs, so the top pop-up and the in-panel strip below can never drift
