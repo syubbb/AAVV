@@ -227,15 +227,29 @@ async function main() {
     const url = `${BASE}${SECTION}?page=${page}`;
     let html;
     try { html = await fetchText(url); } catch (e) { console.log(`page ${page} failed: ${e.message}`); continue; }
-    const cards = parseListing(html);
+    let cards = parseListing(html);
     console.log(`page ${page}: ${cards.length} cards`);
     // A back-catalog page with 0 cards means we may have passed the last
-    // page — but single empty pages also happen transiently, so only
-    // stop after 3 consecutive empty back pages.
+    // page — but the mirror also serves card-less pages transiently when
+    // throttled, so wait and re-fetch once before counting it, and only
+    // stop after 5 consecutive empty back pages.
     if (cards.length === 0 && page > NEW_PAGES) {
-      emptyStreak++;
-      if (emptyStreak >= 3) { backExhausted = true; break; }
-      continue;
+      await sleep(15000);
+      try {
+        const retryCards = parseListing(await fetchText(url));
+        console.log(`page ${page} retry: ${retryCards.length} cards`);
+        if (retryCards.length > 0) { cards = retryCards; emptyStreak = 0; }
+        else {
+          emptyStreak++;
+          if (emptyStreak >= 5) { backExhausted = true; break; }
+          continue;
+        }
+      } catch (e) {
+        console.log(`page ${page} retry failed: ${e.message}`);
+        emptyStreak++;
+        if (emptyStreak >= 5) { backExhausted = true; break; }
+        continue;
+      }
     }
     emptyStreak = 0;
     let fresh = 0;
