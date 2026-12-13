@@ -12,9 +12,21 @@
 // (the /en/ detail page parses wrong). parseDetail / extractStream are
 // the same as the Chinese section, with two English-section rules:
 //   - display code strips the -ENGLISH-SUBTITLE suffix;
-//   - genres store "英文字幕" instead of "中文字幕" (the source site's
-//     metadata still says 中文字幕 — that is replaced at save time so
-//     English videos never mix into the Chinese filter).
+//   - genres are stored RAW (the source 類型, verbatim, no injection).
+// Section definition (2026-12-13, Jing's correction): a video is
+// Chinese-section iff its OWN tags / notes / title show "中文字幕"
+// (raw 類型 / 標籤 / 標題 / og:title); otherwise it is English-section.
+// The listing it was found in is NOT the definition — the /en/
+// english-subtitle listing is only a discovery source. hasZhSub()
+// classifies every fetched video by ITS OWN detail page.
+//
+// The tag is PER-VERSION (per detail page), not per-video: ROE-542's
+// chinese-subtitle page lists 類型 ['中文字幕', ...] while its
+// english-subtitle page lists the same genres WITHOUT 中文字幕. So a
+// video with both subtitle versions belongs in BOTH sections (ZH
+// record = chinese-subtitle page/stream, EN record = english-subtitle
+// page/stream). This script therefore NEVER touches the ZH catalog:
+// a video whose EN page shows 中文字幕 is simply skipped for EN.
 // Data is kept fully separate from the Chinese section:
 //   data/en-videos.json, data/en-sync-state.json,
 //   data/en-parts/part-*.json, data/en-manifest.json.
@@ -22,6 +34,14 @@
 // section is ~1478 pages x 12 videos/page (~17,729 videos); each run
 // scans the newest pages plus a resumable back-catalog slice
 // (data/en-sync-state.json backPage) so the archive keeps growing.
+// CHINESE SUBTITLES FOR EVERY EN VIDEO (Jing, 2026-12-13): every
+// English-section video must get Chinese subtitles — no exceptions.
+// Method: scripts/ocr-subs.py (OCR burned-in English off the frames,
+// Bing-translate to Traditional Chinese, player overlays
+// data/en-subs/<slug>.json). Runner: scripts/ocr-batch.sh, newest-first,
+// resumable, kept alive by the aavv-en-subs-watchdog cron. A video
+// without a subs file is simply not done yet, never "no subtitles".
+// New videos from this sync automatically join the OCR queue.
 // First batch: NEW_PAGES=40 BACK_PAGES=0 MAX_DETAIL=600 (~480 videos).
 // Daily runs then grow it with NEW_PAGES=2 BACK_PAGES=200.
 // Run:  node scripts/sync-en.mjs
@@ -187,9 +207,9 @@ function parseDetail(html, slug) {
     title_jp: titleJp,
     title_zh: titleZh,
     actresses: listField('女優'),
-    // Source metadata says 中文字幕 even for this section — replace it
-    // with 英文字幕 so English videos never mix into Chinese filters.
-    genres: ['英文字幕', ...listField('類型').filter((g) => g !== '中文字幕' && g !== '英文字幕')],
+    // Genres are stored RAW (source 類型 verbatim). Section membership
+    // is decided by hasZhSub(), not by editing the genres.
+    genres: listField('類型'),
     maker: field('發行商') || null,
     director: field('導演') || null,
     label: field('標籤') || null,
@@ -244,21 +264,54 @@ function loadCatalog() {
   return out;
 }
 
-function shardCatalog(videos) {
-  rmSync(PARTS_DIR, { recursive: true, force: true });
-  mkdirSync(PARTS_DIR, { recursive: true });
+// Section rule (2026-12-13): Chinese-section iff the video's OWN tags /
+// notes / title show "中文字幕". Genres are raw, so this is a real check.
+function hasZhSub(d) {
+  const hay = [...(d.genres || []), d.label || '', d.title_jp || '', d.title_zh || ''].join(' ');
+  return hay.includes('中文字幕');
+}
+
+// Codes differ in suffix between sections (ZH codes often carry
+// '-CHINESE-SUBTITLE'); all key variants for one video.
+function codeKeys(code) {
+  const c = String(code || '').toUpperCase();
+  const n = c.replace(/-(CHINESE|ENGLISH)-SUBTITLE$/, '');
+  return [...new Set([c, n, `${n}-CHINESE-SUBTITLE`, `${n}-ENGLISH-SUBTITLE`])];
+}
+function findIn(map, code) {
+  for (const k of codeKeys(code)) if (map.has(k)) return map.get(k);
+  return undefined;
+}
+function deleteKeys(map, code) {
+  const gone = [];
+  for (const k of codeKeys(code)) if (map.has(k)) { map.delete(k); gone.push(k); }
+  return gone;
+}
+
+function sortVideos(videos) {
+  return videos.sort((a, b) => {
+    if (a.release_date && b.release_date) return b.release_date.localeCompare(a.release_date);
+    if (a.release_date) return -1;
+    if (b.release_date) return 1;
+    return (b.code || '').localeCompare(a.code || '');
+  });
+}
+
+function shardCatalog(videos, partsDir, manifestPath, prefix) {
+  rmSync(partsDir, { recursive: true, force: true });
+  mkdirSync(partsDir, { recursive: true });
   const parts = [];
   for (let i = 0; i < videos.length; i += PER_PART) {
     const name = `part-${String(parts.length + 1).padStart(4, '0')}.json`;
-    writeFileSync(join(PARTS_DIR, name), JSON.stringify(videos.slice(i, i + PER_PART)), 'utf8');
-    parts.push(`data/en-parts/${name}`);
+    writeFileSync(join(partsDir, name), JSON.stringify(videos.slice(i, i + PER_PART)), 'utf8');
+    parts.push(`${prefix}/${name}`);
   }
-  writeFileSync(MANIFEST, JSON.stringify({
+  writeFileSync(manifestPath, JSON.stringify({
     total: videos.length,
     updated: new Date().toISOString(),
     parts,
   }, 'utf8'));
-  console.log(`sharded ${videos.length} videos into ${parts.length} parts`);
+  console.log(`sharded ${prefix}: ${videos.length} videos into ${parts.length} parts`);
 }
 
 async function main() {
@@ -267,9 +320,11 @@ async function main() {
   const byCode = new Map(catalog.map((v) => [v.code, v]));
   // First batch covers pages 1..40, so the back catalog continues at 41.
   const state = loadJson(STATE, { backPage: 41, lastRun: null, total: catalog.length });
+  const rangeMode = RANGE_START > 0 && RANGE_END >= RANGE_START;
+  let skippedZh = 0; // fetched videos whose EN page shows 中文字幕
 
   const pages = [];
-  if (RANGE_START > 0 && RANGE_END >= RANGE_START) {
+  if (rangeMode) {
     for (let p = RANGE_START; p <= RANGE_END; p++) pages.push(p);
   } else {
     for (let p = 1; p <= NEW_PAGES; p++) pages.push(p);
@@ -337,13 +392,25 @@ async function main() {
         const d = parseDetail(html, card.slug);
         d.duration_sec = hmsToSec(card.duration_text);
         if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
-        const prev = byCode.get(d.code);
+        // Classify by the tag rule (this video's OWN EN page). A video
+        // whose EN page shows 中文字幕 is NOT an EN video: skip it for
+        // EN (never touch the ZH catalog — the ZH sync owns ZH records;
+        // a video can legitimately live in both sections, one record
+        // per subtitle version). Already-stored EN records are kept.
+        if (!rangeMode && hasZhSub(d)) {
+          skippedZh++;
+          if (done % 50 === 0) console.log(`skipped ZH-tagged: ${skippedZh}`);
+          done++;
+          continue;
+        }
+        const prev = findIn(byCode, d.code);
         if (prev) {
           for (const [k, v] of Object.entries(prev)) {
             if (v !== null && v !== undefined && (d[k] === null || d[k] === undefined || (Array.isArray(d[k]) && d[k].length === 0 && Array.isArray(v) && v.length))) d[k] = v;
           }
           d.watched = prev.watched; d.progress_sec = prev.progress_sec;
         } else { d.watched = false; d.progress_sec = 0; }
+        deleteKeys(byCode, d.code);
         byCode.set(d.code, d);
         done++;
       } catch (e) {
@@ -356,14 +423,9 @@ async function main() {
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
-  const videos = [...byCode.values()].sort((a, b) => {
-    if (a.release_date && b.release_date) return b.release_date.localeCompare(a.release_date);
-    if (a.release_date) return -1;
-    if (b.release_date) return 1;
-    return (b.code || '').localeCompare(a.code || '');
-  });
+  const videos = sortVideos([...byCode.values()]);
   writeFileSync(OUT_FILE || DATA, JSON.stringify(videos) + '\n', 'utf8');
-  shardCatalog(videos);
+  shardCatalog(videos, PARTS_DIR, MANIFEST, 'data/en-parts');
   if (NO_STATE) {
     console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${videos.filter((v) => v.cover_url).length} withStream=${videos.filter((v) => v.stream_url).length} (range mode, state untouched)`);
     return;
@@ -377,7 +439,7 @@ async function main() {
     withStream: videos.filter((v) => v.stream_url).length,
   };
   writeFileSync(STATE, JSON.stringify(newState, null, 2) + '\n', 'utf8');
-  console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${newState.withCover} withStream=${newState.withStream} nextBackPage=${newState.backPage} backDone=${newState.backDone}`);
+  console.log(`DONE: total=${videos.length} (+${done} new, ${failed} failed) withCover=${newState.withCover} withStream=${newState.withStream} nextBackPage=${newState.backPage} backDone=${newState.backDone} skippedZh=${skippedZh}`);
 }
 
 import { pathToFileURL } from 'node:url';
@@ -385,4 +447,4 @@ import { pathToFileURL } from 'node:url';
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }
-export { parseDetail, parseListing, extractStream, unpackPacked };
+export { parseDetail, parseListing, extractStream, unpackPacked, hasZhSub };
