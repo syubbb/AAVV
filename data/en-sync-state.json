@@ -1,8 +1,10 @@
 {
   "backPage": 244,
   "backDone": false,
-  "lastRun": "2026-12-13T09:18:38.673Z",
-  "total": 2963,
-  "withCover": 2963,
-  "withStream": 2962
+  "nosubBackPage": 41,
+  "nosubBackDone": false,
+  "lastRun": "2026-12-13T11:10:11.035Z",
+  "total": 3274,
+  "withCover": 3274,
+  "withStream": 3273
 }
