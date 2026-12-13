@@ -277,7 +277,14 @@ async function main() {
   const keptStale = byCode.size;
   for (const c of cards) {
     const zhRec = zhByCode.get(c.code);
-    if (zhRec && !isAd(zhRec) && (zhRec.jcats || []).includes('無碼解放')) {
+    // Only copy the ZH record if its stream token is still fresh.
+    // The ZH back-catalog cycle takes ~10h to revisit a video, far
+    // longer than the ~3h token life, so most copied streams were
+    // already dead (2026-12-14: en sample 1/8 alive). Expired or
+    // unknown-expiry records go through a detail fetch instead.
+    const zhFresh = zhRec && typeof zhRec.stream_expires_at === 'number'
+      && zhRec.stream_expires_at > Date.now() / 1000 + 1800;
+    if (zhRec && zhFresh && !isAd(zhRec) && (zhRec.jcats || []).includes('無碼解放')) {
       const prev = prevByCode.get(c.code);
       const rec = { ...zhRec };
       if (prev) { rec.watched = prev.watched; rec.progress_sec = prev.progress_sec; }
