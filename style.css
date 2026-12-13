@@ -26,7 +26,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .sub-note { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--gold); background: rgba(245,197,24,.08); border: 1px solid rgba(245,197,24,.35); border-radius: var(--radius); padding: 8px 10px; }
 .sub-note[hidden] { display: none; }
 
-/* Header: sticky, two rows — row 1: 中文區/無碼區 + 分類篩選;
+/* Header: sticky, two rows — row 1: 中文區/無碼區 + 分類篩選 + 更新串流
+   (compact on narrow phones so nothing wraps to a second row);
    row 2: full-width search. Nothing is squeezed into one row, so on a
    phone the search box and the filter button are never cut off. */
 .topbar { position: sticky; top: 0; z-index: 30; background: rgba(11,11,15,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
@@ -81,10 +82,11 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 /* Fixed bottom pagination bar: pinned to the viewport bottom, always
    visible while scrolling the list. Only this bar is fixed — the
    "Load More" button stays at the bottom of the list and scrolls away. */
-.page-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: rgba(11,11,15,.97); border-top: 1px solid var(--border); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.page-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: rgba(11,11,15,.97); border-top: 1px solid var(--border); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.page-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: nowrap; width: 100%; }
 .page-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .page-btn:disabled { opacity: .4; cursor: default; }
-.page-nums { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.page-nums { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; justify-content: center; min-width: 0; }
 .page-num { min-width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; padding: 0 6px; }
 .page-num.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .page-ellipsis { color: var(--dim); padding: 0 2px; }
@@ -97,10 +99,27 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .main { max-width: 1152px; margin: 0 auto; padding: 0 12px 110px; }
 .count-line { font-size: 18px; margin: 14px 0 4px; }
 .sync-line { font-size: 16px; color: var(--dim); margin: 0 0 8px; }
-.active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
-.active-filters:empty { display: none; }
-.active-filters .af-label { font-size: 13px; color: var(--dim); }
-.active-filters .chip { background: var(--accent); border-color: var(--accent); color: #fff; }
+.active-filters { display: none; } /* removed: selected filters no longer render as an in-flow row */
+/* Selected-filters pop-up, anchored at the very top inside the sticky
+   header. Absolutely positioned, so it overlays the list below and can
+   never push the 更新串流 button (or anything else) down. Solid
+   background, nothing behind it shows through. */
+.selected-pop { position: absolute; top: 100%; left: 12px; right: 12px; max-width: 1128px; margin: 0 auto; background: #17171c; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; z-index: 35; box-shadow: 0 8px 24px rgba(0,0,0,.55); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.selected-pop[hidden] { display: none; }
+.selected-pop .af-label { font-size: 13px; color: var(--dim); white-space: nowrap; }
+.selected-pop .af-items { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 auto; min-width: 0; }
+.selected-pop .chip { background: var(--accent); border-color: var(--accent); color: #fff; }
+.selected-pop-close { flex: 0 0 auto; width: 26px; height: 26px; min-width: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-alt); color: var(--dim); font-size: 17px; line-height: 1; cursor: pointer; padding: 0 0 1px; }
+.selected-pop-close:active { color: var(--text); }
+/* Narrow phones: shrink the page numbers so row 1 (上一頁 + numbers +
+   下一頁) still fits on one row — the bar stays exactly two rows. */
+@media (max-width: 480px) {
+  .page-row { gap: 6px; }
+  .page-nums { gap: 2px; }
+  .page-num { min-width: 28px; height: 28px; font-size: 12px; padding: 0 4px; }
+  .page-bar .page-btn { padding: 6px 10px; font-size: 13px; }
+  #jumpPageInput { width: 56px; }
+}
 
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding-top: 8px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
@@ -140,7 +159,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .video-wrap { position: relative; background: #000; aspect-ratio: 16 / 9; max-height: 75vh; margin: 0 auto; }
 .video-wrap video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 .icon-btn { position: absolute; z-index: 6; width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(0,0,0,.45); backdrop-filter: blur(4px); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.icon-btn.fs { top: 10px; right: 10px; }
+/* Fullscreen button: bottom-right of the video frame (Jing, 2026-12-13) */
+.icon-btn.fs { top: auto; bottom: 10px; right: 10px; }
 .tap-zone { position: absolute; top: 0; bottom: 0; width: 38%; z-index: 3; background: transparent; border: 0; cursor: pointer; transition: opacity .3s; }
 .tap-zone.left { left: 0; }
 .tap-zone.right { right: 0; }

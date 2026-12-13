@@ -50,7 +50,6 @@ const grid = $('grid'), searchInput = $('searchInput'), clearSearchBtn = $('clea
   bulkRefreshBtn = $('bulkRefreshBtn'), bulkPanel = $('bulkPanel'), bulkText = $('bulkText'),
   bulkFill = $('bulkFill'), bulkStopBtn = $('bulkStopBtn'), bulkNote = $('bulkNote'),
   filterPanel = $('filterPanel'), filterFooter = $('filterFooter'),
-  actressChips = $('actressChips'),
   jableGroupsEl = $('jableGroups'),
   sortSelect = $('sortSelect'), activeFilters = $('activeFilters'),
   countLine = $('countLine'), syncLine = $('syncLine'),
@@ -79,9 +78,12 @@ const saveWatched = () => localStorage.setItem(section === 'en' ? LS_WATCHED_EN 
 const saveProgress = () => localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap));
 
 const filters = { q: '', jtags: new Set(), actress: '', watched: 'all', dur: 'all', sort: 'new' };
-// 2026-12-13: filter groups 熱門類型 / 發行商 / 導演 / 標籤 removed
-// (Jing) — the panel keeps 熱門女優 + the 9 Jable 分類 groups only.
+// 2026-12-13: filter groups 熱門類型 / 發行商 / 導演 / 標籤 removed,
+// and the 熱門女優 group was removed too (2026-12-13, Jing: 篩選女優
+// 不要顯示) — the panel keeps only the 9 Jable 分類 groups.
 // Jable records carry no maker/director/label data at all.
+// (Actress filtering still works from a video's detail page: tapping an
+// actress name there sets filters.actress, shown in the top pop-up.)
 
 // ---------- Jable 分類 (data/jable-taxonomy.json) ----------
 // Jable's sidebar taxonomy: 影片主題 (12 categories) + 8 tag groups
@@ -157,9 +159,10 @@ function applyFilters() {
       if (!hit) return false;
     }
     // Jable 分類 chips are OR too, against the video's Jable tags
-    // (jtags + jcats). A video with no Jable tags never matches a
-    // selected Jable tag.
-    if (filters.jtags.size && ![...(filters.jtags)].some((t) => jableTagsOf(v).includes(t))) return false;
+    // (jtags + jcats) OR its original genres — the detail page's
+    // merged chips filter by either, so a genre-only tag still finds
+    // its videos. A video with neither never matches a selected tag.
+    if (filters.jtags.size && ![...(filters.jtags)].some((t) => jableTagsOf(v).includes(t) || (v.genres || []).includes(t))) return false;
     if (filters.actress && !(v.actresses || []).includes(filters.actress)) return false;
     if (filters.watched === 'watched' && !watchedSet.has(v.code)) return false;
     if (filters.watched === 'unwatched' && watchedSet.has(v.code)) return false;
@@ -180,6 +183,7 @@ function applyFilters() {
   renderActiveFilters();
   renderCounts();
   renderGrid(true);
+  scheduleWarm(); // pre-start the first visible cards' previews (see warmPreview)
 }
 
 function renderCounts() {
@@ -193,7 +197,7 @@ function cardHTML(v) {
   const watched = watchedSet.has(v.code);
   const code = displayCode(v);
   const cover = v.cover_url
-    ? `<img loading="lazy" draggable="false" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
+    ? `<img loading="lazy" draggable="false" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="if(this.parentElement)this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
     : `<div class="nocover">${esc(code)}</div>`;
   const prog = progressMap[v.code];
   const progBar = (prog && v.duration_sec) ? `<div class="card-progress"><i style="width:${Math.min(100, (prog / v.duration_sec) * 100)}%"></i></div>` : '';
@@ -249,10 +253,14 @@ function totalPages() { return filtered.length ? Math.ceil(filtered.length / PAG
 function currentPage() { return filtered.length ? Math.max(1, Math.ceil(shown / PAGE_SIZE)) : 0; }
 function pageWindow(total, cur) {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  // 5 consecutive pages around the current one, plus first/last.
-  const start = Math.min(Math.max(cur - 2, 1), total - 4);
+  // Narrow phones: only 3 consecutive pages around the current one
+  // (plus first/last), so row 1 (上一頁 + numbers + 下一頁) still fits
+  // on one row and the bar stays exactly two rows. Desktop keeps 5.
+  const narrow = window.innerWidth < 480;
+  const span = narrow ? 3 : 5;
+  const start = Math.min(Math.max(cur - Math.floor(span / 2), 1), total - span + 1);
   const set = new Set([1, total]);
-  for (let p = start; p <= start + 4; p++) set.add(p);
+  for (let p = start; p < start + span; p++) set.add(p);
   const pages = [...set].sort((a, b) => a - b);
   const out = [];
   for (let i = 0; i < pages.length; i++) {
@@ -271,6 +279,17 @@ function renderPager() {
     : `<button class="page-num${p === cur ? ' on' : ''}" data-p="${p}" type="button">${p}</button>`).join('');
   pageNums.querySelectorAll('.page-num').forEach((b) => b.addEventListener('click', () => gotoPage(Number(b.dataset.p))));
 }
+// Re-render the page numbers when the viewport crosses the narrow
+// breakpoint (the window shrinks from 5 to 3 consecutive pages).
+let pagerNarrow = window.innerWidth < 480;
+let pagerResizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(pagerResizeTimer);
+  pagerResizeTimer = setTimeout(() => {
+    const narrow = window.innerWidth < 480;
+    if (narrow !== pagerNarrow) { pagerNarrow = narrow; renderPager(); }
+  }, 200);
+});
 function gotoPage(p) {
   const total = totalPages();
   if (!total) return;
@@ -326,13 +345,24 @@ nextPageBtn.addEventListener('click', () => gotoPage(currentPage() + 1));
 jumpPageBtn.addEventListener('click', doJumpPage);
 jumpPageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJumpPage(); });
 
+// ---------- Selected filters: a pop-up at the very top, NOT an in-flow
+// row. The old "篩選中：" row in <main> pushed content (and, with the
+// growing 分類篩選 (N) label, the 更新串流 button) down. Now the
+// selection lives in an absolutely-positioned overlay inside the sticky
+// header: it pops up at the top, each item has its own ✕, and it never
+// takes layout space. It only shows while the filter panel is closed
+// (while the panel is open, its own chips already show the selection);
+// the × at the pop-up's right dismisses it until the next filter change.
+let selectedPopClosed = false;
 function renderActiveFilters() {
   const items = [];
   if (filters.actress) items.push(['女優：' + filters.actress, () => { filters.actress = ''; }]);
   [...filters.jtags].forEach((t) => items.push([t, () => { filters.jtags.delete(t); }]));
-  if (!items.length) { activeFilters.innerHTML = ''; return; }
-  activeFilters.innerHTML = '<span class="af-label">篩選中：</span>' + items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
-  activeFilters.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
+  const pop = $('activeFilters'), itemsEl = $('activeFilterItems');
+  if (!items.length) { pop.hidden = true; itemsEl.innerHTML = ''; return; }
+  itemsEl.innerHTML = items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
+  itemsEl.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { selectedPopClosed = false; items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
+  pop.hidden = selectedPopClosed || !filterPanel.hidden;
 }
 
 function chipHTML(values, selected) {
@@ -343,14 +373,13 @@ function syncPanel() {
   document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.dur));
   sortSelect.value = filters.sort;
   if (jableGroupsEl) jableGroupsEl.querySelectorAll('.chip:not(.more-chip)').forEach((c) => c.classList.toggle('on', filters.jtags.has(c.dataset.v)));
-  actressChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.actress === c.dataset.v));
 }
 
-// ---------- Full facets: every actress in the catalog is selectable.
-// The group shows its most common values first, with a "顯示全部
-// （共 N 個）" button that expands to the complete list — nothing is
-// cut off at top-20 any more. (2026-12-13: 熱門類型 / 發行商 / 導演 /
-// 標籤 groups removed; only 熱門女優 + the 9 Jable 分類 groups remain.)
+// ---------- Full facets: the 9 Jable 分類 groups, each showing its most
+// common values first, with a "顯示全部（共 N 個）" button that expands
+// to the complete list — nothing is cut off at top-20 any more.
+// (2026-12-13: 熱門類型 / 發行商 / 導演 / 標籤 groups removed;
+// 熱門女優 group removed too — no actress chips in the panel.)
 const expandedGroups = new Set();
 function renderChipGroup(el, values, key, defaultN, isSelected, onChipClick) {
   const showAll = expandedGroups.has(key);
@@ -366,16 +395,6 @@ function renderChipGroup(el, values, key, defaultN, isSelected, onChipClick) {
   });
 }
 function buildFacets() {
-  const actresses = new Map();
-  for (const v of videos) {
-    for (const a of v.actresses || []) actresses.set(a, (actresses.get(a) || 0) + 1);
-  }
-  const all = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
-  const single = (key) => (val) => {
-    filters[key] = filters[key] === val ? '' : val;
-    syncPanel(); applyFilters();
-  };
-  renderChipGroup(actressChips, all(actresses), 'actress', 20, (v) => filters.actress === v, single('actress'));
   renderJableGroups();
 }
 
@@ -495,14 +514,19 @@ function openVideo(code, opts = {}) {
     ['類型', (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').join('、') || '—'],
   ];
   $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
-  // 類型 chips are display-only now (2026-12-13: the 熱門類型 filter
-  // was removed) — the Jable 分類 chips below still tap-to-filter.
-  $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').map((g) => `<span class="chip">${esc(g)}</span>`).join('');
-  // Jable 分類 chips (same tap-to-filter usage as the 類型 chips).
-  const jt = jableTagsOf(v).filter((t) => t !== '中文字幕' && t !== '英文字幕');
+  // One merged, de-duplicated, clickable chip row (Jing, 2026-12-13):
+  // the MissAV genres and the Jable tags overlap heavily, so the same
+  // tag used to appear twice (e.g. 角色劇情 in both rows). Merge by
+  // string and render once. Every chip filters the list to videos
+  // with that tag (matches Jable tags OR genres — see applyFilters).
+  const mergedTags = [...new Set([
+    ...(v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕'),
+    ...jableTagsOf(v).filter((t) => t !== '中文字幕' && t !== '英文字幕'),
+  ])];
+  $('pGenres').innerHTML = '';
   const pJ = $('pJable');
   if (pJ) {
-    pJ.innerHTML = jt.map((t) => `<button class="chip" data-g="${esc(t)}" type="button">${esc(t)}</button>`).join('');
+    pJ.innerHTML = mergedTags.map((t) => `<button class="chip" data-g="${esc(t)}" type="button">${esc(t)}</button>`).join('');
     pJ.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closeToList(); filters.jtags = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
   }
   $('pMeta').querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
@@ -1245,9 +1269,24 @@ $('fsBtn').addEventListener('click', (e) => {
 $('backBtn').addEventListener('click', goBack);
 // Tap outside the video frame (progress bar, meta text, anywhere else in
 // the overlay) hides the controls immediately; tap the video again to
-// bring them back. Tapping the overlay background itself still closes.
+// bring them back.
+// Tapping the EMPTY space beside the video/details column closes the
+// player and goes straight back to the list (home). On the web version
+// the player card is a centred 1024px column, so left and right of it
+// there is black empty margin — tapping either margin must close, and
+// both sides behave exactly the same. This is NOT the video itself:
+// tapping the video still only shows controls / toggles play, and the
+// left/right halves INSIDE the video frame still seek ∓10s — the two
+// never mix, because the margin is outside the card entirely.
+// It uses closeToList (not history.back) so a tap always lands on the
+// list, never re-opens a previous video you came from.
 overlay.addEventListener('click', (e) => {
-  if (e.target === overlay) { goBack(); return; }
+  const card = overlay.querySelector('.player-card');
+  const r = card ? card.getBoundingClientRect() : null;
+  // Clicks outside the card, plus clicks in the card's own 12px side
+  // padding strips (visually empty black space beside the video).
+  const inSideGutter = !!r && (e.clientX < r.left + 12 || e.clientX > r.right - 12);
+  if (e.target === overlay || !e.target.closest('.player-card') || inSideGutter) { closeToList(); return; }
   if (!videoWrap.contains(e.target)) hideControls();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) goBack(); });
@@ -1396,6 +1435,48 @@ async function resolvePreviewStream(v) {
   } catch (e) { /* no live stream either */ }
   return null;
 }
+// Lowest-quality-first previews (Jing, 2026-12-13: low quality is fine,
+// it is only a rough look — what matters is that it starts fast).
+// A master playlist may list several renditions (MissAV surrit:
+// 360/480/720/1080). The preview only needs a rough look on a ~270px
+// thumb, so play the LOWEST-bandwidth variant: the first frame arrives
+// after one small segment instead of waiting behind a 1080p one. The
+// same URL also forces low quality on Safari's native HLS, which has
+// no quality picker of its own. A single-rendition playlist (Jable:
+// one 720p URL, verified 2026-12-13 by decrypting a segment — the
+// detail page lists no other rendition) passes through unchanged.
+function pickLowestVariant(text, baseUrl) {
+  const lines = String(text || '').split('\n');
+  let best = null, pendingBw = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line.startsWith('#EXT-X-STREAM-INF')) {
+      const m = line.match(/BANDWIDTH=(\d+)/);
+      pendingBw = m ? Number(m[1]) : Infinity;
+    } else if (pendingBw != null && line && !line.startsWith('#')) {
+      if (best == null || pendingBw < best.bw) best = { bw: pendingBw, uri: line };
+      pendingBw = null;
+    }
+  }
+  if (!best) return null;
+  try { return new URL(best.uri, baseUrl).href; } catch (e) { return best.uri; }
+}
+const lowestVariantCache = new Map();
+async function lowestVariantUrl(masterUrl) {
+  const hit = lowestVariantCache.get(masterUrl);
+  if (hit && Date.now() - hit.at < 600000) return hit.url;
+  let url = masterUrl;
+  try {
+    const r = await fetchWithTimeout(masterUrl, 6000);
+    const txt = await r.text();
+    if (r.ok && txt.includes('#EXTM3U')) {
+      const low = pickLowestVariant(txt, masterUrl);
+      if (low) url = low;
+    }
+  } catch (e) { /* keep the master URL */ }
+  lowestVariantCache.set(masterUrl, { url, at: Date.now() });
+  return url;
+}
 // Stream resolution is cached per video for 60s and shared: the prefetch
 // on pointerdown, the optimistic open, and the error fallback all await
 // the SAME promise instead of each fetching the playlist / detail page.
@@ -1432,12 +1513,17 @@ function makePreviewVideo(v) {
   if (v.cover_url) el.poster = v.cover_url;
   return el;
 }
-async function openPreview(code) {
+// Starts a preview entry for a card. With shown=true the video is put
+// into the thumb at once (a tap); with shown=false it plays detached
+// and muted as a warm-up — nothing visible changes — and openPreview()
+// claims it later by moving the already-buffering video into the thumb,
+// so the frame is there at once. Returns the entry, or null.
+async function startPreview(code, shown) {
   const v = videos.find((x) => x.code === code);
-  if (!v) return;
+  if (!v) return null;
   const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`);
-  if (!card) return;
-  if (previews.has(code)) return; // already previewing here
+  if (!card) return null;
+  if (previews.has(code)) return previews.get(code);
   // The highlight start, known up front from the stored duration — no
   // waiting for metadata to know where 45% is.
   const total = v.duration_sec || 0;
@@ -1449,15 +1535,17 @@ async function openPreview(code) {
   const clipLoops = clipEnd - highlight >= 2;
   const thumb = card.querySelector('.thumb');
   const entry = {
-    card, thumb, thumbHTML: thumb.innerHTML,
+    card, thumb, thumbHTML: thumb.innerHTML, warming: !shown,
     video: makePreviewVideo(v), hls: null, attachedUrl: null,
   };
   previews.set(code, entry);
   const previewVideo = entry.video;
-  thumb.innerHTML = '';
-  thumb.appendChild(previewVideo);
-  card.classList.add('previewing');
-  setMediaTitle(true); // the preview is also playback: same media title
+  if (shown) {
+    thumb.innerHTML = '';
+    thumb.appendChild(previewVideo);
+    card.classList.add('previewing');
+    setMediaTitle(true); // the preview is also playback: same media title
+  }
   // Why the old preview was black on iPhone (MANX-037's stored stream was
   // verified alive, so it was not a dead stream): the old code waited for
   // 'loadedmetadata' before calling play(), then set currentTime to
@@ -1523,10 +1611,16 @@ async function openPreview(code) {
     closePreview(code, false);
   };
   previewVideo.addEventListener('error', onPreviewError, { once: true });
-  const attachPreview = (url) => {
+  const attachPreview = async (url) => {
     entry.attachedUrl = url;
+    // Lowest quality first: resolve the master playlist to its
+    // smallest rendition before attaching (see lowestVariantUrl) —
+    // the first frame then comes from one small segment, on Safari's
+    // native HLS as well as hls.js.
+    const lowUrl = await lowestVariantUrl(url);
+    if (!previews.has(code) || entry.attachedUrl !== url) return; // superseded
     if (previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
-      previewVideo.src = url;
+      previewVideo.src = lowUrl;
       startPlayback(); // play first; the loadedmetadata seek jumps to the highlight
     } else {
       ensureHls().then((ok) => {
@@ -1535,17 +1629,20 @@ async function openPreview(code) {
           if (entry.hls) { entry.hls.destroy(); entry.hls = null; }
           // startPosition: the FIRST segments fetched are already at the
           // ~45% highlight — nothing is buffered from 0 and discarded.
-          // startPosition: the FIRST segments fetched are already at the
-          // ~45% highlight — nothing is buffered from 0 and discarded.
           // The buffer caps are the short clip itself: at most ~8s
           // forward (the 6s window + one segment) and ~10s back, so a
           // preview fetches ~2 segments total and never the rest of the
-          // film; startLevel 0 puts the first frame on the small 360p
-          // segment instead of waiting for a 1080p one.
+          // film; startLevel 0 puts the first frame on the smallest
+          // rendition instead of waiting for a high-quality one.
           entry.hls = new Hls({ maxBufferLength: PREVIEW_SECONDS + 2, maxMaxBufferLength: PREVIEW_SECONDS + 4, backBufferLength: PREVIEW_SECONDS + 4, startLevel: 0, startPosition: highlight > 0 ? highlight : -1 });
-          entry.hls.loadSource(url);
+          entry.hls.loadSource(lowUrl);
           entry.hls.attachMedia(previewVideo);
-          entry.hls.on(Hls.Events.MANIFEST_PARSED, startPlayback);
+          entry.hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            // Lock the lowest rendition: auto-level must not climb to
+            // 720p/1080p mid-clip — the preview is a rough look only.
+            try { entry.hls.nextLevel = 0; } catch (e) { /* older hls.js */ }
+            startPlayback();
+          });
           entry.hls.on(Hls.Events.ERROR, (_e, data) => { if (data && data.fatal) onPreviewError(); });
         } else {
           closePreview(code, false);
@@ -1570,7 +1667,62 @@ async function openPreview(code) {
     return;
   }
   if (url !== entry.attachedUrl && previewVideo.paused && !previewVideo.currentTime) attachPreview(url);
+  return entry;
 }
+// A tap on a cover plays the preview in place. If the card was already
+// warming (its preview was pre-started detached — see warmPreview), the
+// tap claims it: the already-buffering video moves into the thumb, so
+// the frame is there at once instead of starting to load now.
+async function openPreview(code) {
+  const existing = previews.get(code);
+  if (existing) {
+    if (!existing.warming) return; // already previewing here
+    existing.warming = false;
+    // The entry's saved card may be stale (a re-render replaces the
+    // grid's cards while the entry was warming detached), so look the
+    // LIVE card up again instead of trusting the saved element —
+    // otherwise the video lands in a detached thumb and nothing shows.
+    const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`) || existing.card;
+    const thumb = card.querySelector('.thumb');
+    if (thumb) { thumb.innerHTML = ''; thumb.appendChild(existing.video); }
+    existing.card = card; existing.thumb = thumb;
+    card.classList.add('previewing');
+    setMediaTitle(true);
+    return;
+  }
+  startPreview(code, true);
+}
+// Warm-up: start a card's preview detached (muted, nothing visible) so
+// a later tap finds it already buffering. Used for the first visible
+// cards — the tap then shows a frame at once.
+function warmPreview(code) {
+  if (previews.has(code)) return null;
+  return startPreview(code, false);
+}
+// Warm the previews of the first visible cards so a tap shows a frame
+// instantly instead of waiting on playlist + segment. At most 2 warming
+// at once; a warming entry whose card scrolled out of view is closed
+// again. Warming never starts while the full player is open.
+const MAX_WARM = 2;
+let warmTimer = null;
+function warmVisiblePreviews() {
+  if (!overlay.hidden || document.visibilityState !== 'visible') return;
+  const visible = [...grid.querySelectorAll('.card')].filter((c) => {
+    const r = c.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  });
+  for (const [code, e] of previews) {
+    if (e.warming && !visible.some((c) => c.dataset.code === code)) closePreview(code, false);
+  }
+  let warming = [...previews.values()].filter((e) => e.warming).length;
+  for (const card of visible) {
+    if (warming >= MAX_WARM) break;
+    if (previews.has(card.dataset.code)) continue;
+    if (warmPreview(card.dataset.code)) warming++;
+  }
+}
+function scheduleWarm() { clearTimeout(warmTimer); warmTimer = setTimeout(warmVisiblePreviews, 600); }
+window.addEventListener('scroll', scheduleWarm, { passive: true });
 function closePreview(code, suppress = true) {
   const entry = previews.get(code);
   if (!entry) return;
@@ -1618,6 +1770,7 @@ function detachPreviews() {
 }
 function reattachPreviews() {
   previews.forEach((entry, code) => {
+    if (entry.warming) return; // still warming detached: not in any thumb yet
     const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`);
     if (!card) return; // card not on this page: keep playing detached
     const thumb = card.querySelector('.thumb');
@@ -1676,8 +1829,9 @@ grid.addEventListener('click', (e) => {
   const card = e.target.closest('.card');
   if (!card) return;
   const code = card.dataset.code;
-  if (previews.has(code)) { openVideo(code); return; } // second tap on a previewing card → full player
-  if (e.target.closest('.thumb')) { openPreview(code); return; } // first tap on the cover → preview in place
+  const pe = previews.get(code);
+  if (pe && !pe.warming) { openVideo(code); return; } // second tap on a previewing card → full player
+  if (e.target.closest('.thumb')) { openPreview(code); return; } // first tap on the cover → preview in place (claims a warming entry)
   openVideo(code); // tap on the card body → full player
 });
 // Search clear (×): show only when there is text; tap clears the box and restores the full list.
@@ -1686,8 +1840,11 @@ searchInput.addEventListener('input', () => { filters.q = searchInput.value; syn
 clearSearchBtn.addEventListener('click', () => {
   searchInput.value = ''; filters.q = ''; syncClearSearchBtn(); applyFilters(); searchInput.focus();
 });
-filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; filterFooter.hidden = filterPanel.hidden; });
-$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; filterFooter.hidden = true; });
+filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; filterFooter.hidden = filterPanel.hidden; renderActiveFilters(); });
+$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; filterFooter.hidden = true; renderActiveFilters(); });
+// Dismiss the top selected-filters pop-up (it comes back on the next
+// filter change, when renderActiveFilters runs with new selections).
+$('selectedPopClose').addEventListener('click', () => { selectedPopClosed = true; $('activeFilters').hidden = true; });
 document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.watched = b.dataset.v; syncPanel(); applyFilters(); }));
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });

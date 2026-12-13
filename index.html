@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261213v">
+<link rel="stylesheet" href="style.css?v=20261213w">
 </head>
 <body>
 <header class="topbar">
@@ -19,6 +19,15 @@
     </div>
     <button id="filterBtn" class="btn ghost" type="button">分類篩選</button>
     <button id="bulkRefreshBtn" class="btn ghost" type="button">更新串流</button>
+  </div>
+  <!-- Selected filters pop up HERE, at the top, as an overlay inside the
+       sticky header — never as an in-flow row, so they can never push
+       the 更新串流 button (or anything else) down. Each item has its
+       own ✕ to cancel; the × at the right dismisses the whole pop-up. -->
+  <div id="activeFilters" class="selected-pop" hidden>
+    <span class="af-label">已選擇：</span>
+    <span id="activeFilterItems" class="af-items"></span>
+    <button id="selectedPopClose" class="selected-pop-close" type="button" aria-label="關閉已選清單">×</button>
   </div>
   <div id="filterPanel" class="filter-panel" hidden>
     <div class="filter-row-top">
@@ -43,7 +52,6 @@
       </select>
       <button id="clearFiltersBtn" class="clear-filters" type="button">清除全部篩選</button>
     </div>
-    <div class="filter-group"><h3>熱門女優</h3><div id="actressChips" class="chips"></div></div>
     <div id="jableGroups"></div>
   </div>
   <!-- Collapse button lives in its OWN opaque frame below the scrolling
@@ -63,21 +71,27 @@
     <div class="bulk-bar"><div id="bulkFill" class="bulk-fill"></div></div>
     <p id="bulkNote" class="bulk-note"></p>
   </div>
-  <div id="activeFilters" class="active-filters"></div>
   <div id="grid" class="grid" aria-live="polite"><p class="empty">片單載入中…</p></div>
   <div id="emptyState" class="empty" hidden>沒有符合的影片，換個條件試試。</div>
   <div class="pager"><button id="moreBtn" class="btn" type="button">載入更多</button></div>
 </main>
 
-<!-- Fixed bottom pagination bar: always visible while scrolling the list -->
+<!-- Fixed bottom pagination bar: always visible while scrolling the list.
+     Two rows only (Jing, 2026-12-13: three rows looked bad):
+     row 1 = 上一頁 + page numbers + 下一頁;
+     row 2 = 第 X / N 頁 + 頁碼 input + 跳轉. -->
 <div id="pageBar" class="page-bar" aria-label="分頁">
-  <button id="prevPageBtn" class="page-btn" type="button">上一頁</button>
-  <div id="pageNums" class="page-nums"></div>
-  <button id="nextPageBtn" class="page-btn" type="button">下一頁</button>
-  <span id="pageInfo" class="page-info">第 0 / 0 頁</span>
-  <div class="page-jump">
-    <input id="jumpPageInput" inputmode="numeric" placeholder="頁碼" aria-label="跳轉頁數">
-    <button id="jumpPageBtn" class="page-btn" type="button">跳轉</button>
+  <div class="page-row">
+    <button id="prevPageBtn" class="page-btn" type="button">上一頁</button>
+    <div id="pageNums" class="page-nums"></div>
+    <button id="nextPageBtn" class="page-btn" type="button">下一頁</button>
+  </div>
+  <div class="page-row">
+    <span id="pageInfo" class="page-info">第 0 / 0 頁</span>
+    <div class="page-jump">
+      <input id="jumpPageInput" inputmode="numeric" placeholder="頁碼" aria-label="跳轉頁數">
+      <button id="jumpPageBtn" class="page-btn" type="button">跳轉</button>
+    </div>
   </div>
 </div>
 
@@ -169,7 +183,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261214c"></script>
+<script src="app.js?v=20261214d"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>
