@@ -457,22 +457,64 @@ function updateWatchedBtn() {
 // (localStorage) and applies in fullscreen too (fullscreen shows the
 // videoWrap, the size is read from the saved value, not the buttons).
 // No subs file for a video = the honest note under the player stays.
-const LS_SUB_SIZE = 'aavv-sub-size-v1';
+// Default 15px (was 20px, up to 36px): at 20px the reported EBWH-365
+// line「春翔君，你會留下來吃晚餐，對吧？」(17 chars) wrapped to 3
+// lines and covered ~half the phone frame. The v2 storage key resets
+// any previously saved large size back to the small default; A−/A＋
+// still move it within 12–28px. Long cues are auto-shrunk (fitSubs)
+// so the overlay never exceeds 2 lines.
+const LS_SUB_SIZE = 'aavv-sub-size-v2';
 const LS_SUB_ON = 'aavv-sub-on-v1';
 let subCues = null;
 let subOn = true;
-let subSize = 20;
+let subSize = 15;
 try {
   subOn = localStorage.getItem(LS_SUB_ON) !== '0';
-  subSize = Math.min(36, Math.max(14, parseInt(localStorage.getItem(LS_SUB_SIZE) || '20', 10) || 20));
+  subSize = Math.min(28, Math.max(12, parseInt(localStorage.getItem(LS_SUB_SIZE) || '15', 10) || 15));
 } catch (e) { /* private mode: defaults */ }
 const subOverlay = $('subOverlay'), subText = $('subText'), subRow = $('subRow'),
   subToggleBtn = $('subToggleBtn'), subInfo = $('subInfo');
 function applySubPrefs() {
   subToggleBtn.textContent = subOn ? '開' : '關';
   subOverlay.style.setProperty('--sub-size', subSize + 'px');
+  // Same variable on the <video>: video::cue in style.css reads it,
+  // so the fullscreen native track follows A−/A＋ too. Chrome does not
+  // apply a var() inside ::cue, so also write the literal size into a
+  // dedicated <style> element — that is what actually sizes the
+  // fullscreen native track.
+  video.style.setProperty('--sub-size', subSize + 'px');
+  let cueStyleEl = document.getElementById('aavvCueStyle');
+  if (!cueStyleEl) {
+    cueStyleEl = document.createElement('style');
+    cueStyleEl.id = 'aavvCueStyle';
+    document.head.appendChild(cueStyleEl);
+  }
+  cueStyleEl.textContent = `video::cue{font-size:${subSize}px !important;line-height:1.35;}`;
   try { localStorage.setItem(LS_SUB_ON, subOn ? '1' : '0'); localStorage.setItem(LS_SUB_SIZE, String(subSize)); } catch (e) { /* ignore */ }
+  fitSubs();
 }
+// Shrink the current cue until it fits in 2 lines (measured on the
+// real rendered span, so it follows the actual video width, the
+// fullscreen scale-up, and the user's A−/A＋ size). Never below 11px
+// effective; the CSS max-height is the backstop if this ever misses.
+// The user's saved subSize is untouched — this only lowers the
+// effective size for this cue.
+function fitSubs() {
+  if (subOverlay.hidden) return;
+  subOverlay.style.setProperty('--sub-size', subSize + 'px');
+  for (let i = 0; i < 20; i++) {
+    const fs = parseFloat(getComputedStyle(subText).fontSize) || subSize;
+    const lineH = fs * 1.35;
+    // scrollHeight, NOT offsetHeight: the CSS max-height caps the
+    // visible box at 2 lines, so offsetHeight can never reveal a 3rd
+    // line hiding underneath it — scrollHeight still can.
+    if (subText.scrollHeight <= lineH * 2 + 7) return; // <= 2 lines (+ padding)
+    const cur = parseFloat(getComputedStyle(subOverlay).getPropertyValue('--sub-size')) || subSize;
+    if (cur <= 11) return;
+    subOverlay.style.setProperty('--sub-size', Math.max(11, cur - 1) + 'px');
+  }
+}
+window.addEventListener('resize', () => { if (!subOverlay.hidden) fitSubs(); });
 // Native WebVTT track built from the same OCR cues. iPhone Safari
 // plays fullscreen with video.webkitEnterFullscreen(), which shows
 // only the <video> element — the DOM overlay is left behind, so
@@ -486,7 +528,12 @@ function fmtVTT(sec) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(r).padStart(3, '0')}`;
 }
 function syncSubTrackMode() {
-  const fs = !!document.fullscreenElement || !!video.webkitDisplayingFullscreen;
+  // Show the native track ONLY when the <video> itself is the
+  // fullscreen element (iPhone webkitEnterFullscreen, or a browser
+  // that fullscreens the video directly). Desktop fullscreen puts
+  // videoWrap in fullscreen, where the DOM overlay is still visible —
+  // showing the track there too would print every line twice.
+  const fs = document.fullscreenElement === video || !!video.webkitDisplayingFullscreen;
   video.querySelectorAll('track[data-aavv-sub]').forEach((tr) => {
     try { if (tr.track) tr.track.mode = fs ? 'showing' : 'hidden'; } catch (e) { /* ignore */ }
   });
@@ -494,7 +541,7 @@ function syncSubTrackMode() {
 function attachSubTrack(cues) {
   video.querySelectorAll('track[data-aavv-sub]').forEach((tr) => tr.remove());
   const body = cues.filter((c) => c.zh)
-    .map((c) => `${fmtVTT(c.start)} --> ${fmtVTT(c.end)}\n${String(c.zh).replace(/\n/g, ' ')}`).join('\n\n');
+    .map((c) => `${fmtVTT(c.start)} --> ${fmtVTT(c.end)} align:center size:90\n${String(c.zh).replace(/\n/g, ' ')}`).join('\n\n');
   const tr = document.createElement('track');
   tr.setAttribute('data-aavv-sub', '1');
   tr.kind = 'subtitles'; tr.label = '中文字幕'; tr.srclang = 'zh'; tr.default = true;
@@ -538,12 +585,12 @@ function renderSubs() {
   const t = video.currentTime;
   if (t == null || isNaN(t)) { subOverlay.hidden = true; return; }
   const cue = subCues.find((c) => t >= c.start && t < c.end);
-  if (cue && cue.zh) { subText.textContent = cue.zh; subOverlay.hidden = false; }
+  if (cue && cue.zh) { subText.textContent = cue.zh; subOverlay.hidden = false; fitSubs(); }
   else subOverlay.hidden = true;
 }
 subToggleBtn.addEventListener('click', () => { subOn = !subOn; applySubPrefs(); renderSubs(); });
-$('subSmallerBtn').addEventListener('click', () => { subSize = Math.max(14, subSize - 2); applySubPrefs(); });
-$('subBiggerBtn').addEventListener('click', () => { subSize = Math.min(36, subSize + 2); applySubPrefs(); });
+$('subSmallerBtn').addEventListener('click', () => { subSize = Math.max(12, subSize - 2); applySubPrefs(); });
+$('subBiggerBtn').addEventListener('click', () => { subSize = Math.min(28, subSize + 2); applySubPrefs(); });
 
 // hls.js is loaded lazily, only when a video is opened — the CDN script
 // used to sit in <head> and block the whole page (including the video

@@ -173,10 +173,27 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
    sits at the bottom of the video frame, over the burned-in English
    subtitle band, so the Chinese text covers it. pointer-events none:
    taps pass through to the video / tap zones. Never hidden with the
-   controls — subtitles stay visible while watching. */
-.sub-overlay { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); max-width: 94%; text-align: center; pointer-events: none; z-index: 4; }
+   controls — subtitles stay visible while watching.
+   Size: default 15px (was 20px — a 17-char line wrapped to 3 lines and
+   covered ~half the phone frame). The box hugs the text but never
+   exceeds the video width (width max-content + max-width 92%), and the
+   JS auto-fit in app.js shrinks long cues so the text stays at 1–2
+   lines; max-height below is only a backstop so a 3rd line can never
+   show even if the fit ever misses. */
+.sub-overlay { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); width: max-content; max-width: 92%; text-align: center; pointer-events: none; z-index: 4; }
 .sub-overlay[hidden] { display: none; }
-.sub-overlay span { display: inline-block; background: rgba(0,0,0,.78); color: #fff; padding: 4px 12px; border-radius: 6px; font-size: var(--sub-size, 20px); line-height: 1.45; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.sub-overlay span { display: inline-block; max-width: 100%; box-sizing: border-box; background: rgba(0,0,0,.78); color: #fff; padding: 3px 10px; border-radius: 6px; font-size: var(--sub-size, 15px); line-height: 1.35; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.6); overflow-wrap: break-word; word-break: break-word; max-height: calc(var(--sub-size, 15px) * 1.35 * 2 + 6px); overflow: hidden; }
+/* Native WebVTT track (fullscreen on iPhone Safari: only the <video>
+   shows, the DOM overlay is left behind). Same small default size as
+   the overlay. Without this rule Safari/Chrome use the browser's own
+   large cue size. applySubPrefs() in app.js also writes the literal
+   A−/A＋ size into a #aavvCueStyle <style> element, because Chrome
+   does not apply a var() inside ::cue. */
+video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: rgba(0,0,0,.78); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+/* Desktop fullscreen (videoWrap.requestFullscreen): the DOM overlay
+   stays visible, but the frame is now screen-sized, so 15px would be
+   unreadably tiny — scale it up, capped at 32px so it stays modest. */
+.video-wrap:fullscreen .sub-overlay span { font-size: min(calc(var(--sub-size, 15px) * 1.6), 32px); max-height: calc(min(calc(var(--sub-size, 15px) * 1.6), 32px) * 1.35 * 2 + 6px); }
 
 /* Time bar: below the video frame, never over the buttons, never hidden */
 .timebar { border-top: 1px solid rgba(255,255,255,.1); background: #000; padding: 4px 12px 10px; }
