@@ -1,0 +1,74 @@
+# Jable Chinese-subtitle catalog sync — every hour.
+#
+# Why every hour and not just daily: a Jable m3u8 stream token lives only
+# ~3h after the detail page is fetched, so a daily-only sync leaves
+# yesterday's links dead most of the day ("nothing to watch"). Each run
+# does two phases:
+#   1. Hot pages: START_PAGE=1 PAGES=30 — newest 30 listing pages, so
+#      the videos people actually open first always have fresh streams.
+#      (Explicit START_PAGE does not move the back-catalog cursor.)
+#   2. Back-catalog: PAGES=90 from data/jable-sync-state.json nextPage —
+#      keeps refreshing older videos' streams and picking up any stragglers.
+#      When the cycle finishes (page 891) sync-jable.mjs restarts it from
+#      page 1, so this never stalls.
+# At 24 runs/day x 90 back pages the full 891-page section is re-scanned
+# roughly every ~10 hours; the newest 30 pages are refreshed every run.
+#
+#   3. Uncensored: node scripts/sync-jable-uncensored.mjs — refreshes
+#      the 無碼區 catalog (data/en-*) from the Jable 無碼解放 section
+#      and copies freshly refreshed streams for dual-listed codes.
+#      Without this step AND the en-* paths in `git add` below, the
+#      published 無碼區 data never changes, so the site's 更新串流
+#      button can never renew a single 無碼區 stream (it skips the
+#      section as "unchanged since page load").
+# MissAV sync at 19:00 UTC. Concurrency guard: a run can take a while,
+# so a new hourly run waits instead of overlapping the previous one.
+name: Jable catalog sync
+
+on:
+  schedule:
+    - cron: '15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: jable-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Sync Jable (newest pages — fresh streams first)
+        env:
+          START_PAGE: '1'
+          PAGES: '30'
+          MAX_DETAIL: '800'
+          CONCURRENCY: '6'
+        run: node scripts/sync-jable.mjs
+      - name: Sync Jable (back-catalog cycle)
+        env:
+          PAGES: '90'
+          MAX_DETAIL: '2400'
+          CONCURRENCY: '6'
+        run: node scripts/sync-jable.mjs
+      - name: Sync Jable uncensored （無碼區 — fresh streams + new videos)
+        env:
+          PAGES: '0'
+          MAX_DETAIL: '1000'
+          CONCURRENCY: '6'
+        run: node scripts/sync-jable-uncensored.mjs
+      - name: Commit changes
+        run: |
+          git config user.name "aavv-sync"
+          git config user.email "aavv-sync@users.noreply.github.com"
+          git add data/videos.json data/sync-state.json data/manifest.json data/parts/ data/jable-sync-state.json data/jable-journal.json data/en-videos.json data/en-manifest.json data/en-parts/ data/en-sync-state.json
+          git diff --cached --quiet || git commit -m "Jable sync: $(date -u +%Y-%m-%dT%H:%M)"
+          git push
