@@ -913,6 +913,47 @@ async function autoRefreshAndPlay(v) {
   }
   return false;
 }
+// MissAV fallback (2026-12-13, new method): when the Jable token is dead
+// and no fresh token has been published yet, try the SAME video on
+// missav.living. Unlike jable.tv, missav.living sends
+// Access-Control-Allow-Origin: *, so the browser CAN fetch its detail
+// pages and unpack the player script (the proven extractStream path).
+// Coverage is limited — sampled 2026-12-13, only ~16% of Jable videos
+// exist there as Chinese-subtitle versions (8/51; new releases and
+// FC2/1pon/carib/paco codes mostly don't) — but when present, the
+// surrit playlist is long-lived (no expiry in the URL) and plays
+// directly. The fallback URL is kept on the record for this session
+// (v.fallback_stream_url) and verified live before reuse.
+// This is a PLAYBACK fallback only: MissAV videos never appear in the
+// catalog (removed 2026-12-13). If Jing wants no MissAV at all, delete
+// this function and its two call sites.
+async function missavStreamFor(v) {
+  if (v.fallback_stream_url) {
+    try {
+      const r = await fetchWithTimeout(v.fallback_stream_url, 8000);
+      const txt = await r.text();
+      if (r.ok && txt.includes('#EXTM3U')) return v.fallback_stream_url;
+    } catch (e) { /* cached fallback died: re-fetch the detail page */ }
+  }
+  // MissAV codes look like XXXX-123; FC2/1pon/carib/paco codes
+  // (010521-001-1pon, n0495, …) have no MissAV version — skip the fetch.
+  const base = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
+  if (!/^[a-z0-9]+-\d+$/.test(base)) return null;
+  try {
+    const r = await fetchWithTimeout(`https://missav.living/${base}-chinese-subtitle`, 12000);
+    if (!r.ok) return null;
+    const html = await r.text();
+    const url = extractStream(html);
+    if (!url) return null;
+    const r2 = await fetchWithTimeout(url, 8000);
+    const txt = await r2.text();
+    if (r2.ok && txt.includes('#EXTM3U')) {
+      v.fallback_stream_url = url;
+      return url;
+    }
+  } catch (e) { /* no MissAV version */ }
+  return null;
+}
 async function resolveStream(v) {
   showStreamState('loading', '正在取得播放來源…');
   // Jable: the stored mushroomtrack playlist is attached DIRECTLY when
@@ -928,6 +969,11 @@ async function resolveStream(v) {
   if (isJable(v)) {
     if (v.stream_url && !streamExpired(v)) { attachStream(v.stream_url, v); return; }
     if (await autoRefreshAndPlay(v)) return;
+    if (current !== v) return;
+    // Last resort: the same video on MissAV (see missavStreamFor).
+    showStreamState('loading', '正在從備用來源取得串流…');
+    const fb = await missavStreamFor(v);
+    if (fb) { if (current !== v) return; attachStream(fb, v); return; }
     if (current !== v) return;
     showStreamState('error', '串流已過期，尚未同步到新串流（片單每 3 小時更新一次）。按下方按鈕可再試一次。');
     return;
@@ -969,6 +1015,9 @@ video.addEventListener('error', async () => {
   if (isJable(current) && autoRefreshTried !== current.code) {
     const v = current;
     if (await autoRefreshAndPlay(v)) return;
+    if (current !== v) return;
+    const fb = await missavStreamFor(v);
+    if (fb) { if (current !== v) return; attachStream(fb, v); return; }
     if (current !== v) return;
     showStreamState('error', '串流已過期，尚未同步到新串流（片單每 3 小時更新一次）。按下方按鈕可再試一次。');
     return;
@@ -1321,11 +1370,14 @@ function previewActive() { return previews.size > 0; }
 async function resolvePreviewStream(v) {
   // Jable: return the stored playlist when its token is still live;
   // an expired token is refreshed from the live published record first
-  // (see refreshVideoRecord). A failed refresh falls back to the stored
-  // URL — the preview just won't play, same as before.
+  // (see refreshVideoRecord), then from MissAV (see missavStreamFor).
+  // A failed refresh falls back to the stored URL — the preview just
+  // won't play, same as before.
   if (isJable(v)) {
     if (v.stream_url && !streamExpired(v)) return v.stream_url;
     if (await refreshVideoRecord(v, section)) return v.stream_url;
+    const fb = await missavStreamFor(v);
+    if (fb) return fb;
     return v.stream_url || null;
   }
   if (v.stream_url) {
@@ -1730,7 +1782,7 @@ async function runBulkRefresh() {
   const skipped = skippedSections ? `其中 ${skippedSections} 區片單自打開後沒有更新，已跳過。` : '';
   const failed = failedParts ? ` ${failedParts} 個分片讀取失敗。` : '';
   bulkText.textContent = `${stopped}已檢查 ${checked}／共 ${total} 部。`;
-  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 3 小時一次，再按一次更新串流）。${skipped}${failed}`;
+  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 3 小時一次，再按一次更新串流）。點開仍失效的影片時，會自動嘗試備用來源。${skipped}${failed}`;
 }
 bulkRefreshBtn.addEventListener('click', runBulkRefresh);
 bulkStopBtn.addEventListener('click', () => {
