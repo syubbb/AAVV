@@ -38,6 +38,10 @@
 // daily GitHub workflow does NOT run this script yet (.github/ is not
 // to be touched by this task); until a sync-jable step is added there,
 // Jable streams only refresh on a manual run.
+// UPDATE 2026-12-13: .github/workflows/jable-sync.yml now runs this
+// script every 3h on GitHub Actions (hot newest pages + back-catalog
+// cycle, which restarts from page 1 when done). A local fallback loop
+// lives in scripts/sync-jable-loop.sh (same two-phase round).
 // Jable subtitles are burned into the picture (no separate subtitle
 // file — the vttUrl on the page is preview thumbnails, not captions).
 //
@@ -308,8 +312,16 @@ async function main() {
   const catalog = loadCatalog();
   const byCode = new Map(catalog.map((v) => [normCode(v.code), v]));
   const state = loadJson(STATE, { nextPage: 1, totalPages: 899, lastRun: null, jableCount: 0, replaced: 0 });
-  const startPage = START_PAGE > 0 ? START_PAGE : (state.nextPage || 1);
-  const endPage = Math.min(startPage + PAGES - 1, state.totalPages || 899);
+  const totalPages = state.totalPages || 899;
+  // Daily refresh: Jable stream tokens live only ~3h, so a finished
+  // cycle must restart from page 1 instead of stalling at nextPage >
+  // totalPages (a run with startPage 892..891 would fetch nothing).
+  let startPage = START_PAGE > 0 ? START_PAGE : (state.nextPage || 1);
+  if (startPage > totalPages) {
+    console.log(`cycle complete (nextPage ${startPage} > totalPages ${totalPages}) — restarting refresh cycle from page 1`);
+    startPage = 1;
+  }
+  const endPage = Math.min(startPage + PAGES - 1, totalPages);
   console.log(`catalog: ${catalog.length} videos (jable already: ${[...byCode.values()].filter((v) => v.source === 'jable').length}); scanning listing pages ${startPage}..${endPage}`);
 
   const seen = new Set();
@@ -414,10 +426,14 @@ async function main() {
   }
   const videos = writeCatalog([...freshBy.values()]);
   const jableCount = videos.filter((v) => v.source === 'jable').length;
+  // Explicit START_PAGE runs (e.g. the "hot newest pages" refresh in
+  // the 3-hourly workflow) must NOT move the back-catalog cursor —
+  // they only refresh streams on the named pages.
+  const explicitStart = START_PAGE > 0;
   const newState = {
-    nextPage: endPage + 1,
+    nextPage: explicitStart ? (state.nextPage || 1) : endPage + 1,
     totalPages: state.totalPages || 899,
-    done: endPage >= (state.totalPages || 899),
+    done: explicitStart ? false : endPage >= (state.totalPages || 899),
     lastRun: new Date().toISOString(),
     total: videos.length,
     jableCount,

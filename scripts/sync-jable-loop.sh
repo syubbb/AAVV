@@ -1,0 +1,34 @@
+#!/bin/bash
+# Jable Chinese-subtitle refresh loop — LOCAL fallback in case the
+# GitHub Actions workflow (.github/workflows/jable-sync.yml, every 3h)
+# is not live yet (e.g. the workflow file could not be pushed).
+# Same two-phase round as the workflow: hot newest 30 pages first
+# (fresh streams for the videos people open first), then 90 back-catalog
+# pages from data/jable-sync-state.json; the cycle restarts from page 1
+# when done. Sleeps 3h between rounds.
+# NOTE: this loop only syncs LOCAL files. Pushing to GitHub still needs
+# a manual push (approval) — run scripts push in batches like the other
+# syncs, or wait for the Actions workflow to take over.
+# Start:  nohup scripts/sync-jable-loop.sh >> /home/hatch/ocr-work/sync-jable-loop.log 2>&1 &
+set -u
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+LOG=/home/hatch/ocr-work/sync-jable-loop.log
+mkdir -p /home/hatch/ocr-work
+log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*" | tee -a "$LOG"; }
+cd "$REPO" || exit 1
+while true; do
+  log "hot refresh starting (newest 30 pages)"
+  if START_PAGE=1 PAGES=30 MAX_DETAIL=800 CONCURRENCY=6 node scripts/sync-jable.mjs >> "$LOG" 2>&1; then
+    log "hot refresh done"
+  else
+    log "hot refresh FAILED; continuing to back-catalog anyway"
+  fi
+  log "back-catalog round starting"
+  if PAGES=90 MAX_DETAIL=2400 CONCURRENCY=6 node scripts/sync-jable.mjs >> "$LOG" 2>&1; then
+    log "back-catalog round done: total=$(node -e "console.log(JSON.parse(require('fs').readFileSync('data/manifest.json','utf8')).total)" 2>/dev/null)"
+  else
+    log "back-catalog round FAILED; retry after sleep"
+  fi
+  log "sleeping 2h (streams live ~3h, so refresh at most 2h after fetch)"
+  sleep 7200
+done
