@@ -20,7 +20,7 @@ let lastSavedAt = 0;
 let manifestUpdated = null;
 
 const $ = (id) => document.getElementById(id);
-const grid = $('grid'), searchInput = $('searchInput'), filterBtn = $('filterBtn'),
+const grid = $('grid'), searchInput = $('searchInput'), clearSearchBtn = $('clearSearchBtn'), filterBtn = $('filterBtn'),
   filterPanel = $('filterPanel'), genreChips = $('genreChips'),
   makerChips = $('makerChips'), directorChips = $('directorChips'),
   labelChips = $('labelChips'), actressChips = $('actressChips'),
@@ -81,7 +81,9 @@ function applyFilters() {
       const hay = [v.code, displayCode(v), v.title_zh, v.title_jp, ...(v.actresses || [])].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
-    if (filters.genres.size && ![...(filters.genres)].every((g) => (v.genres || []).includes(g))) return false;
+    // Genre/tag chips are OR (union): a video shows if it matches ANY selected tag,
+    // not only if it matches ALL of them.
+    if (filters.genres.size && ![...(filters.genres)].some((g) => (v.genres || []).includes(g))) return false;
     if (filters.maker && v.maker !== filters.maker) return false;
     if (filters.actress && !(v.actresses || []).includes(filters.actress)) return false;
     if (filters.director && v.director !== filters.director) return false;
@@ -565,14 +567,19 @@ grid.addEventListener('click', (e) => {
   const card = e.target.closest('.card');
   if (card) openVideo(card.dataset.code);
 });
-searchInput.addEventListener('input', () => { filters.q = searchInput.value; applyFilters(); });
+// Search clear (×): show only when there is text; tap clears the box and restores the full list.
+function syncClearSearchBtn() { clearSearchBtn.hidden = !searchInput.value; }
+searchInput.addEventListener('input', () => { filters.q = searchInput.value; syncClearSearchBtn(); applyFilters(); });
+clearSearchBtn.addEventListener('click', () => {
+  searchInput.value = ''; filters.q = ''; syncClearSearchBtn(); applyFilters(); searchInput.focus();
+});
 filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; });
 document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.watched = b.dataset.v; syncPanel(); applyFilters(); }));
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });
 $('clearFiltersBtn').addEventListener('click', () => {
   filters.genres = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
-  filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = '';
+  filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   syncPanel(); applyFilters();
 });
 moreBtn.addEventListener('click', () => renderGrid(false));

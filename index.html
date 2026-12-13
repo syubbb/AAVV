@@ -4,12 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>成人中文影片</title>
-<link rel="stylesheet" href="style.css?v=20261213c">
+<link rel="stylesheet" href="style.css?v=20261213d">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <input id="searchInput" type="search" placeholder="搜尋番號、標題、女優…" aria-label="搜尋番號、標題或女優" autocomplete="off">
+    <div class="search-wrap">
+      <input id="searchInput" type="search" placeholder="搜尋番號、標題、女優…" aria-label="搜尋番號、標題或女優" autocomplete="off">
+      <button id="clearSearchBtn" class="clear-search" type="button" aria-label="清除搜尋" title="清除搜尋" hidden>×</button>
+    </div>
     <button id="filterBtn" class="btn ghost" type="button">分類篩選</button>
     <button id="refreshBtn" class="btn" type="button">更新片單</button>
   </div>
@@ -130,6 +133,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213c"></script>
+<script src="app.js?v=20261213d"></script>
 </body>
 </html>
