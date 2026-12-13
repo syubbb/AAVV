@@ -1,12 +1,12 @@
 // AAVV standalone — Chinese-subtitle video library.
-// Data: data/videos.json (newest first). Watched state + resume positions
-// live in localStorage only. Playback: HLS via hls.js (native on Safari).
+// 1:1 replica of the Muse Space 成人中文影片 design.
+// Data: data/manifest.json + data/parts/*.json (newest first). Watched state
+// + resume positions live in localStorage only. Playback: HLS via hls.js.
 'use strict';
 
-const VIDEOS_URL = 'data/manifest.json'; // kept for reference; the loader below fetches the manifest then all parts.
 const LS_WATCHED = 'aavv-watched-v1';
 const LS_PROGRESS = 'aavv-progress-v1';
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 24;
 
 let videos = [];
 let filtered = [];
@@ -15,26 +15,32 @@ let current = null;
 let hls = null;
 let hideTimer = null;
 let scrubbing = false;
-let lastSavedProgress = 0;
+let scrubRatio = 0;
+let lastSavedAt = 0;
+let manifestUpdated = null;
 
 const $ = (id) => document.getElementById(id);
-const grid = $('grid'), searchInput = $('searchInput'), genreChips = $('genreChips'),
-  makerSelect = $('makerSelect'), actressSelect = $('actressSelect'),
-  watchedSelect = $('watchedSelect'), sortSelect = $('sortSelect'),
-  activeFilters = $('activeFilters'), countLabel = $('countLabel'),
+const grid = $('grid'), searchInput = $('searchInput'), filterBtn = $('filterBtn'),
+  filterPanel = $('filterPanel'), genreChips = $('genreChips'),
+  makerChips = $('makerChips'), directorChips = $('directorChips'),
+  labelChips = $('labelChips'), actressChips = $('actressChips'),
+  sortSelect = $('sortSelect'), activeFilters = $('activeFilters'),
+  countLine = $('countLine'), syncLine = $('syncLine'),
   emptyState = $('emptyState'), moreBtn = $('moreBtn');
 const overlay = $('playerOverlay'), video = $('video'), videoWrap = $('videoWrap'),
-  seekBar = $('seekBar'), timeLabel = $('timeLabel'), jumpInput = $('jumpInput'),
-  jumpBtn = $('jumpBtn'), jumpHint = $('jumpHint'), seekFlash = $('seekFlash'),
+  seekTrack = $('seekTrack'), seekFill = $('seekFill'), seekKnob = $('seekKnob'),
+  timeLabel = $('timeLabel'), jumpInput = $('jumpInput'),
+  jumpBtn = $('jumpBtn'), jumpError = $('jumpError'),
+  flashBack = $('flashBack'), flashFwd = $('flashFwd'),
   playBtn = $('playBtn'), playIcon = $('playIcon'), pauseIcon = $('pauseIcon'),
-  centerControls = $('centerControls'), noStream = $('noStream');
+  noStream = $('noStream');
 
 const watchedSet = new Set(JSON.parse(localStorage.getItem(LS_WATCHED) || '[]'));
 const progressMap = JSON.parse(localStorage.getItem(LS_PROGRESS) || '{}');
 const saveWatched = () => localStorage.setItem(LS_WATCHED, JSON.stringify([...watchedSet]));
 const saveProgress = () => localStorage.setItem(LS_PROGRESS, JSON.stringify(progressMap));
 
-const filters = { q: '', genres: new Set(), maker: '', actress: '', director: '', label: '', watched: 'all', sort: 'new' };
+const filters = { q: '', genres: new Set(), maker: '', actress: '', director: '', label: '', watched: 'all', dur: 'all', sort: 'new' };
 
 function fmtHMS(sec) {
   if (sec == null || isNaN(sec)) return '0:00:00';
@@ -42,10 +48,28 @@ function fmtHMS(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
-function fmtDur(sec) { return sec == null ? '' : fmtHMS(sec); }
+// Duration badge: H:MM:SS when >= 1h, otherwise M:SS.
+function fmtDur(sec) {
+  if (sec == null || isNaN(sec)) return '';
+  sec = Math.max(0, Math.floor(sec));
+  if (sec >= 3600) return fmtHMS(sec);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+function fmtSyncDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const part = d.getHours() < 6 ? '凌晨' : d.getHours() < 12 ? '上午' : d.getHours() < 18 ? '下午' : '晚上';
+  const hh = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
+  return `片單已更新 ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${part}${hh}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
+function activeFilterCount() {
+  return filters.genres.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
+    + (filters.director ? 1 : 0) + (filters.label ? 1 : 0)
+    + (filters.watched !== 'all' ? 1 : 0) + (filters.dur !== 'all' ? 1 : 0)
+    + (filters.q.trim() ? 1 : 0);
+}
 
 function applyFilters() {
   const q = filters.q.trim().toLowerCase();
@@ -61,15 +85,30 @@ function applyFilters() {
     if (filters.label && v.label !== filters.label) return false;
     if (filters.watched === 'watched' && !watchedSet.has(v.code)) return false;
     if (filters.watched === 'unwatched' && watchedSet.has(v.code)) return false;
+    if (filters.dur !== 'all') {
+      const d = v.duration_sec || 0;
+      if (filters.dur === 'under90' && d >= 5400) return false;
+      if (filters.dur === '90-150' && (d < 5400 || d > 9000)) return false;
+      if (filters.dur === 'over150' && d <= 9000) return false;
+    }
     return true;
   });
-  if (filters.sort === 'old') filtered.sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'));
-  else if (filters.sort === 'long') filtered.sort((a, b) => (b.duration_sec || 0) - (a.duration_sec || 0));
-  else if (filters.sort === 'short') filtered.sort((a, b) => (a.duration_sec || 0) - (b.duration_sec || 0));
-  else filtered.sort((a, b) => (b.release_date || '').localeCompare(a.release_date || ''));
+  const byNew = (a, b) => (b.release_date || '').localeCompare(a.release_date || '');
+  if (filters.sort === 'long') filtered.sort((a, b) => (b.duration_sec || 0) - (a.duration_sec || 0));
+  else if (filters.sort === 'unwatched-first') filtered.sort((a, b) => ((watchedSet.has(a.code) ? 1 : 0) - (watchedSet.has(b.code) ? 1 : 0)) || byNew(a, b));
+  else filtered.sort(byNew); // new / updated: newest release first
   shown = 0;
+  filterBtn.textContent = activeFilterCount() ? `分類篩選 (${activeFilterCount()})` : '分類篩選';
   renderActiveFilters();
+  renderCounts();
   renderGrid(true);
+}
+
+function renderCounts() {
+  let t = `共 ${videos.length} 部 · 已看 ${watchedSet.size} 部`;
+  if (activeFilterCount()) t += ` · 符合篩選 ${filtered.length} 部`;
+  countLine.textContent = t;
+  syncLine.textContent = fmtSyncDate(manifestUpdated);
 }
 
 function cardHTML(v) {
@@ -77,11 +116,14 @@ function cardHTML(v) {
   const cover = v.cover_url
     ? `<img loading="lazy" src="${esc(v.cover_url)}" alt="${esc(v.code)}" onerror="this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(v.code)}</div>'">`
     : `<div class="nocover">${esc(v.code)}</div>`;
-  const sub = [ (v.actresses || []).join('、'), v.maker, v.release_date ].filter(Boolean).join(' · ');
+  const prog = progressMap[v.code];
+  const progBar = (prog && v.duration_sec) ? `<div class="card-progress"><i style="width:${Math.min(100, (prog / v.duration_sec) * 100)}%"></i></div>` : '';
+  const sub = [(v.actresses || []).join('、'), v.maker, v.release_date].filter(Boolean).join(' · ');
   return `<button class="card" data-code="${esc(v.code)}" type="button">
-    <div class="thumb">${cover}
+    <div class="thumb${watched ? ' watched' : ''}">${cover}
       ${watched ? '<span class="watched-badge">已看</span>' : ''}
       ${v.duration_sec ? `<span class="dur">${fmtDur(v.duration_sec)}</span>` : ''}
+      ${progBar}
     </div>
     <div class="card-body">
       <div class="code">${esc(v.code)}</div>
@@ -96,43 +138,62 @@ function renderGrid(reset) {
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
   shown += slice.length;
-  countLabel.textContent = `共 ${videos.length} 部 · 已看 ${watchedSet.size} 部`;
   emptyState.hidden = filtered.length > 0;
+  moreBtn.textContent = `載入更多（已顯示 ${shown} / ${filtered.length}）`;
   moreBtn.style.display = shown < filtered.length ? '' : 'none';
 }
 
 function renderActiveFilters() {
   const items = [];
-  if (filters.actress) items.push(['女優：' + filters.actress, () => { filters.actress = ''; actressSelect.value = ''; }]);
-  if (filters.maker) items.push(['發行商：' + filters.maker, () => { filters.maker = ''; makerSelect.value = ''; }]);
+  if (filters.actress) items.push(['女優：' + filters.actress, () => { filters.actress = ''; }]);
+  if (filters.maker) items.push(['發行商：' + filters.maker, () => { filters.maker = ''; }]);
   if (filters.director) items.push(['導演：' + filters.director, () => { filters.director = ''; }]);
   if (filters.label) items.push(['標籤：' + filters.label, () => { filters.label = ''; }]);
-  [...filters.genres].forEach((g) => items.push([g, () => { filters.genres.delete(g); syncGenreChips(); }]));
-  activeFilters.innerHTML = items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
-  activeFilters.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { items[Number(b.dataset.i)][1](); applyFilters(); }));
+  [...filters.genres].forEach((g) => items.push([g, () => { filters.genres.delete(g); }]));
+  if (!items.length) { activeFilters.innerHTML = ''; return; }
+  activeFilters.innerHTML = '<span class="af-label">篩選中：</span>' + items.map((it, i) => `<button class="chip" data-i="${i}" type="button">${esc(it[0])} ✕</button>`).join('');
+  activeFilters.querySelectorAll('button.chip').forEach((b) => b.addEventListener('click', () => { items[Number(b.dataset.i)][1](); syncPanel(); applyFilters(); }));
 }
 
-function syncGenreChips() {
-  genreChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.genres.has(c.dataset.g)));
+function chipHTML(values, selected) {
+  return values.map((v) => `<button class="chip${selected(v) ? ' on' : ''}" data-v="${esc(v)}" type="button">${esc(v)}</button>`).join('');
+}
+function syncPanel() {
+  document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.watched));
+  document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.dur));
+  sortSelect.value = filters.sort;
+  genreChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.genres.has(c.dataset.v)));
+  makerChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.maker === c.dataset.v));
+  directorChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.director === c.dataset.v));
+  labelChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.label === c.dataset.v));
+  actressChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.actress === c.dataset.v));
 }
 
 function buildFacets() {
-  const genres = new Map(), makers = new Map(), actresses = new Map();
+  const genres = new Map(), makers = new Map(), actresses = new Map(), directors = new Map(), labels = new Map();
   for (const v of videos) {
-    for (const g of v.genres || []) genres.set(g, (genres.get(g) || 0) + 1);
+    for (const g of v.genres || []) if (g !== '中文字幕') genres.set(g, (genres.get(g) || 0) + 1);
     if (v.maker) makers.set(v.maker, (makers.get(v.maker) || 0) + 1);
+    if (v.director) directors.set(v.director, (directors.get(v.director) || 0) + 1);
+    if (v.label) labels.set(v.label, (labels.get(v.label) || 0) + 1);
     for (const a of v.actresses || []) actresses.set(a, (actresses.get(a) || 0) + 1);
   }
   const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map((e) => e[0]);
-  genreChips.innerHTML = top(genres, 40).map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
+  genreChips.innerHTML = chipHTML(top(genres, 40), (g) => filters.genres.has(g));
+  makerChips.innerHTML = chipHTML(top(makers, 20), (v) => filters.maker === v);
+  directorChips.innerHTML = chipHTML(top(directors, 20), (v) => filters.director === v);
+  labelChips.innerHTML = chipHTML(top(labels, 20), (v) => filters.label === v);
+  actressChips.innerHTML = chipHTML(top(actresses, 20), (v) => filters.actress === v);
   genreChips.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
-    const g = c.dataset.g;
+    const g = c.dataset.v;
     filters.genres.has(g) ? filters.genres.delete(g) : filters.genres.add(g);
-    syncGenreChips(); applyFilters();
+    syncPanel(); applyFilters();
   }));
-  const fill = (sel, values) => { sel.innerHTML = `<option value="">${sel === makerSelect ? '全部發行商' : '全部女優'}</option>` + values.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join(''); };
-  fill(makerSelect, top(makers, 60));
-  fill(actressSelect, top(actresses, 120));
+  const single = (el, key) => el.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
+    filters[key] = filters[key] === c.dataset.v ? '' : c.dataset.v;
+    syncPanel(); applyFilters();
+  }));
+  single(makerChips, 'maker'); single(directorChips, 'director'); single(labelChips, 'label'); single(actressChips, 'actress');
 }
 
 // ---------- Player ----------
@@ -143,47 +204,55 @@ function openVideo(code) {
   $('pCode').textContent = v.code;
   $('pDur').textContent = v.duration_sec ? fmtDur(v.duration_sec) : '';
   $('pTitleZh').textContent = titleOf(v);
-  $('pTitleJp').textContent = v.title_jp && v.title_jp !== titleOf(v) ? v.title_jp : '';
+  const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
-    ['發行日期', v.release_date], ['番號', v.code],
-    ['女優', (v.actresses || []).map((a) => `<button class="link" data-f="actress" data-v="${esc(a)}" type="button">${esc(a)}</button>`).join('、') || '—'],
-    ['發行商', v.maker ? `<button class="link" data-f="maker" data-v="${esc(v.maker)}" type="button">${esc(v.maker)}</button>` : '—'],
-    ['導演', v.director ? `<button class="link" data-f="director" data-v="${esc(v.director)}" type="button">${esc(v.director)}</button>` : '—'],
-    ['系列', v.series || '—'],
-    ['標籤', v.label ? `<button class="link" data-f="label" data-v="${esc(v.label)}" type="button">${esc(v.label)}</button>` : '—'],
+    ['發行日期', v.release_date || '—'],
+    ['番號', `<span class="code-font">${esc(v.code)}-CHINESE-SUBTITLE</span>`],
+    ...(v.title_jp ? [['標題', esc(v.title_jp)]] : []),
+    ['女優', (v.actresses || []).map((a) => link('actress', a)).join('、') || '—'],
+    ['類型', (v.genres || []).filter((g) => g !== '中文字幕').join('、') || '—'],
+    ['發行商', v.maker ? link('maker', v.maker) : '—'],
+    ['導演', v.director ? link('director', v.director) : '—'],
+    ['標籤', v.label ? link('label', v.label) : '—'],
   ];
   $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
-  $('pGenres').innerHTML = (v.genres || []).map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
-  $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closePlayer(); filters.genres = new Set([c.dataset.g]); syncGenreChips(); applyFilters(); window.scrollTo({ top: 0 }); }));
+  $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕').map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
+  $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closePlayer(); filters.genres = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
   $('pMeta').querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
     closePlayer();
     const f = b.dataset.f, val = b.dataset.v;
-    if (f === 'actress') { filters.actress = val; actressSelect.value = val; }
-    if (f === 'maker') { filters.maker = val; makerSelect.value = val; }
+    if (f === 'actress') filters.actress = val;
+    if (f === 'maker') filters.maker = val;
     if (f === 'director') filters.director = val;
     if (f === 'label') filters.label = val;
-    applyFilters(); window.scrollTo({ top: 0 });
+    syncPanel(); applyFilters(); window.scrollTo({ top: 0 });
   }));
+  const src = $('sourceLink');
+  if (v.source_url) { src.href = v.source_url; src.style.display = ''; } else src.style.display = 'none';
   updateWatchedBtn();
   jumpInput.value = '';
-  jumpHint.textContent = '打數字自動補冒號，例：10146 → 1:01:46';
+  jumpError.hidden = true;
+  videoWrap.style.aspectRatio = '16 / 9';
   overlay.hidden = false;
   document.body.style.overflow = 'hidden';
+  setSeekUI(0);
+  timeLabel.textContent = '0:00:00 / 0:00:00';
   loadStream(v);
 }
 
 function updateWatchedBtn() {
-  $('watchedBtn').textContent = current && watchedSet.has(current.code) ? '已看 ✓（點一下取消）' : '標記為已看';
+  $('watchedBtn').textContent = current && watchedSet.has(current.code) ? '標記為未看' : '標記為已看';
 }
 
 function loadStream(v) {
-  noStream.hidden = true;
+  noStream.textContent = '正在取得播放來源…';
+  noStream.hidden = !v.stream_url;
   if (hls) { hls.destroy(); hls = null; }
   video.removeAttribute('src'); video.load();
-  if (!v.stream_url) { noStream.hidden = false; setPlayIcon(false); return; }
+  if (!v.stream_url) { setPlayIcon(false); return; }
   const resume = progressMap[v.code] || 0;
   const start = () => {
-    if (resume > 5 && video.duration && resume < video.duration - 10) video.currentTime = resume;
+    if (resume > 10 && video.duration && resume < video.duration - 20) video.currentTime = resume;
     video.play().catch(() => {});
   };
   if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -194,8 +263,10 @@ function loadStream(v) {
     hls.loadSource(v.stream_url);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED, start);
-    hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) noStream.hidden = false; });
-  } else { noStream.hidden = false; }
+    hls.on(Hls.Events.ERROR, (_, data) => {
+      if (data.fatal) { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; noStream.hidden = false; }
+    });
+  } else { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; }
 }
 
 function closePlayer() {
@@ -211,46 +282,66 @@ function setPlayIcon(playing) {
   pauseIcon.style.display = playing ? '' : 'none';
 }
 function togglePlay() { if (video.paused) video.play().catch(() => {}); else video.pause(); }
+
+// Seek flash: below the corresponding round button, 650ms, accumulates on repeat taps.
+const flashState = { back: { sec: 0, t: null }, fwd: { sec: 0, t: null } };
+function flashSeek(side, delta) {
+  const st = flashState[side];
+  st.sec += delta;
+  const el = side === 'back' ? flashBack : flashFwd;
+  const arrow = side === 'back'
+    ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>';
+  const n = st.sec;
+  el.innerHTML = arrow + `<span>${n > 0 ? '+' : ''}${n} 秒</span>`;
+  el.hidden = false;
+  clearTimeout(st.t);
+  st.t = setTimeout(() => { el.hidden = true; st.sec = 0; }, 650);
+}
 function seekBy(sec) {
   if (!video.duration) return;
   video.currentTime = Math.min(Math.max(0, video.currentTime + sec), video.duration);
-  flashSeek(sec > 0 ? `+${sec} 秒` : `${sec} 秒`);
-}
-function flashSeek(text) {
-  seekFlash.textContent = text;
-  seekFlash.hidden = false;
-  clearTimeout(flashSeek._t);
-  flashSeek._t = setTimeout(() => { seekFlash.hidden = true; }, 900);
+  flashSeek(sec < 0 ? 'back' : 'fwd', sec);
+  pokeControls();
 }
 function pokeControls() {
   videoWrap.classList.remove('hide-controls');
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => { if (!video.paused) videoWrap.classList.add('hide-controls'); }, 3000);
+  hideTimer = setTimeout(() => { if (!video.paused) videoWrap.classList.add('hide-controls'); }, 2600);
+}
+
+function setSeekUI(ratio) {
+  const pct = Math.min(100, Math.max(0, ratio * 100));
+  seekFill.style.width = pct + '%';
+  seekKnob.style.left = pct + '%';
+  seekTrack.setAttribute('aria-valuenow', String(Math.round(ratio * 1000)));
 }
 
 video.addEventListener('play', () => {
   setPlayIcon(true); pokeControls();
-  if (current && !watchedSet.has(current.code)) { watchedSet.add(current.code); saveWatched(); updateWatchedBtn(); countLabel.textContent = `共 ${videos.length} 部 · 已看 ${watchedSet.size} 部`; }
+  if (current && !watchedSet.has(current.code)) { watchedSet.add(current.code); saveWatched(); updateWatchedBtn(); renderCounts(); }
 });
 video.addEventListener('pause', () => { setPlayIcon(false); pokeControls(); });
+video.addEventListener('loadedmetadata', () => {
+  if (video.videoWidth && video.videoHeight) videoWrap.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+  timeLabel.textContent = `${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
+  setSeekUI(video.duration ? video.currentTime / video.duration : 0);
+});
 video.addEventListener('timeupdate', () => {
   if (!video.duration || scrubbing) return;
-  seekBar.value = Math.round((video.currentTime / video.duration) * 1000);
+  setSeekUI(video.currentTime / video.duration);
   timeLabel.textContent = `${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
-  if (current && Math.abs(video.currentTime - lastSavedProgress) > 5) {
-    lastSavedProgress = video.currentTime;
+  const now = Date.now();
+  if (current && now - lastSavedAt > 15000) {
+    lastSavedAt = now;
     progressMap[current.code] = Math.floor(video.currentTime);
     saveProgress();
   }
 });
-video.addEventListener('loadedmetadata', () => {
-  timeLabel.textContent = `${fmtHMS(video.currentTime)} / ${fmtHMS(video.duration)}`;
-  seekBar.value = video.duration ? Math.round((video.currentTime / video.duration) * 1000) : 0;
-});
-video.addEventListener('click', () => { pokeControls(); });
+video.addEventListener('click', () => { togglePlay(); });
 videoWrap.addEventListener('mousemove', pokeControls);
 
-$('playBtn').addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
+playBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
 $('back10Btn').addEventListener('click', (e) => { e.stopPropagation(); seekBy(-10); });
 $('fwd10Btn').addEventListener('click', (e) => { e.stopPropagation(); seekBy(10); });
 $('tapLeft').addEventListener('click', () => seekBy(-10));
@@ -264,18 +355,36 @@ $('backBtn').addEventListener('click', closePlayer);
 overlay.addEventListener('click', (e) => { if (e.target === overlay) closePlayer(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) closePlayer(); });
 
-seekBar.addEventListener('input', () => {
+// Custom draggable progress bar: drag previews, release commits.
+function trackRatio(e) {
+  const r = seekTrack.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+}
+seekTrack.addEventListener('pointerdown', (e) => {
+  if (!video.duration) return;
   scrubbing = true;
-  if (video.duration) {
-    const t = (seekBar.value / 1000) * video.duration;
-    timeLabel.textContent = `${fmtHMS(t)} / ${fmtHMS(video.duration)}`;
-  }
+  seekTrack.setPointerCapture(e.pointerId);
+  scrubRatio = trackRatio(e);
+  setSeekUI(scrubRatio);
+  timeLabel.textContent = `${fmtHMS(scrubRatio * video.duration)} / ${fmtHMS(video.duration)}`;
 });
-seekBar.addEventListener('change', () => {
-  if (video.duration) video.currentTime = (seekBar.value / 1000) * video.duration;
+seekTrack.addEventListener('pointermove', (e) => {
+  if (!scrubbing || !video.duration) return;
+  scrubRatio = trackRatio(e);
+  setSeekUI(scrubRatio);
+  timeLabel.textContent = `${fmtHMS(scrubRatio * video.duration)} / ${fmtHMS(video.duration)}`;
+});
+seekTrack.addEventListener('pointerup', () => {
+  if (!scrubbing) return;
   scrubbing = false;
+  if (video.duration) video.currentTime = scrubRatio * video.duration;
 });
-document.querySelectorAll('.quick-jumps button').forEach((b) => b.addEventListener('click', () => seekBy(Number(b.dataset.jump))));
+seekTrack.addEventListener('keydown', (e) => {
+  if (!video.duration) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(-10); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(10); }
+});
+document.querySelectorAll('.quick-jumps button').forEach((b) => b.addEventListener('click', () => { seekBy(Number(b.dataset.jump)); }));
 
 // Jump input: typing digits auto-inserts colons (10146 -> 1:01:46).
 function formatJumpDigits(raw) {
@@ -288,25 +397,29 @@ function formatJumpDigits(raw) {
 jumpInput.addEventListener('input', () => {
   const v = jumpInput.value;
   if (/^\d+$/.test(v.replace(/\s/g, ''))) jumpInput.value = formatJumpDigits(v);
-  jumpHint.textContent = '打數字自動補冒號，例：10146 → 1:01:46';
+  jumpError.hidden = true;
 });
 function doJump() {
   const raw = jumpInput.value.trim();
   if (!raw) return;
   const parts = raw.split(/[:：]/).map(Number);
-  if (parts.some(isNaN)) { jumpHint.textContent = '時間格式不正確，請輸入像 1:01:46 的時:分:秒'; return; }
+  if (parts.some(isNaN) || parts.length > 3) {
+    jumpError.textContent = '時間格式不正確，直接打數字就好，例如 10146 會跳到 1:01:46';
+    jumpError.hidden = false; return;
+  }
   let sec = 0;
   if (parts.length === 2) sec = parts[0] * 60 + parts[1];
   else if (parts.length === 3) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
-  else if (parts.length === 1) sec = parts[0];
-  else { jumpHint.textContent = '時間格式不正確，請輸入像 1:01:46 的時:分:秒'; return; }
-  if (parts.length > 1 && (parts[parts.length - 1] >= 60 || (parts.length === 3 && parts[1] >= 60))) {
-    jumpHint.textContent = '時間格式不正確，分／秒要小於 60'; return;
+  else sec = parts[0];
+  if ((parts.length > 1 && parts[parts.length - 1] >= 60) || (parts.length === 3 && parts[1] >= 60)) {
+    jumpError.textContent = '時間格式不正確，直接打數字就好，例如 10146 會跳到 1:01:46';
+    jumpError.hidden = false; return;
   }
-  if (!video.duration) { jumpHint.textContent = '影片還沒載入，稍後再試'; return; }
+  if (!video.duration) { jumpError.textContent = '影片還沒載入，稍後再試'; jumpError.hidden = false; return; }
   video.currentTime = Math.min(sec, video.duration);
   video.play().catch(() => {});
-  jumpHint.textContent = `已跳到 ${fmtHMS(sec)}`;
+  jumpInput.value = '';
+  jumpError.hidden = true;
 }
 jumpBtn.addEventListener('click', doJump);
 jumpInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJump(); });
@@ -315,7 +428,7 @@ $('watchedBtn').addEventListener('click', () => {
   if (!current) return;
   if (watchedSet.has(current.code)) { watchedSet.delete(current.code); delete progressMap[current.code]; }
   else watchedSet.add(current.code);
-  saveWatched(); saveProgress(); updateWatchedBtn();
+  saveWatched(); saveProgress(); updateWatchedBtn(); renderCounts();
 });
 
 // ---------- Grid wiring ----------
@@ -324,10 +437,15 @@ grid.addEventListener('click', (e) => {
   if (card) openVideo(card.dataset.code);
 });
 searchInput.addEventListener('input', () => { filters.q = searchInput.value; applyFilters(); });
-makerSelect.addEventListener('change', () => { filters.maker = makerSelect.value; applyFilters(); });
-actressSelect.addEventListener('change', () => { filters.actress = actressSelect.value; applyFilters(); });
-watchedSelect.addEventListener('change', () => { filters.watched = watchedSelect.value; applyFilters(); });
+filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; });
+document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.watched = b.dataset.v; syncPanel(); applyFilters(); }));
+document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });
+$('clearFiltersBtn').addEventListener('click', () => {
+  filters.genres = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
+  filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = '';
+  syncPanel(); applyFilters();
+});
 moreBtn.addEventListener('click', () => renderGrid(false));
 $('refreshBtn').addEventListener('click', () => {
   alert('片單由 GitHub Actions 每天凌晨 3 點自動更新；也可以在 repo 的 Actions 頁按 Run workflow 手動更新。');
@@ -335,9 +453,11 @@ $('refreshBtn').addEventListener('click', () => {
 
 fetch('data/manifest.json')
   .then((r) => r.json())
-  .then((man) => Promise.all(
-    man.parts.map((p) => fetch(p).then((r) => r.json())),
-  ).then((chunks) => chunks.flat()))
+  .then((man) => {
+    manifestUpdated = man.updated || null;
+    return Promise.all(man.parts.map((p) => fetch(p).then((r) => r.json())));
+  })
+  .then((chunks) => chunks.flat())
   .then((data) => {
     videos = Array.isArray(data) ? data : [];
     buildFacets();
