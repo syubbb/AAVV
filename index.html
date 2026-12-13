@@ -4,11 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>成人中文影片</title>
-<link rel="stylesheet" href="style.css?v=20261213j">
+<link rel="stylesheet" href="style.css?v=20261213k">
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
+    <div class="seg section-seg" id="sectionSeg" role="tablist" aria-label="影片區">
+      <button type="button" class="seg-btn on" data-section="zh" role="tab" aria-selected="true">中文區</button>
+      <button type="button" class="seg-btn" data-section="en" role="tab" aria-selected="false">英文區</button>
+    </div>
     <div class="search-wrap">
       <input id="searchInput" type="search" placeholder="搜尋番號、標題、女優…" aria-label="搜尋番號、標題或女優" autocomplete="off">
       <button id="clearSearchBtn" class="clear-search" type="button" aria-label="清除搜尋" title="清除搜尋" hidden>×</button>
@@ -142,6 +146,7 @@
     </div>
     <div class="meta">
       <h2 id="pTitleZh"></h2>
+      <p id="pSubNote" class="sub-note" hidden>本區影片字幕為燒入式英文字幕，無獨立字幕檔，無法翻成中文字幕。</p>
       <dl id="pMeta"></dl>
       <div id="pGenres" class="chips"></div>
       <div class="meta-actions">
@@ -161,7 +166,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213j"></script>
+<script src="app.js?v=20261213k"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

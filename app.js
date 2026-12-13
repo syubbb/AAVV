@@ -1,13 +1,33 @@
-// AAVV standalone — Chinese-subtitle video library.
+// AAVV standalone — Chinese + English subtitle video library.
 // 1:1 replica of the Muse Space 成人中文影片 design.
-// Data: data/manifest.json + data/parts/*.json (newest first). Watched state
-// + resume positions live in localStorage only. Playback: HLS via hls.js.
+// Data: zh: data/manifest.json + data/parts/*.json;
+//       en: data/en-manifest.json + data/en-parts/*.json (newest first).
+// The two sections never mix: list, search, filters, sort, paging,
+// player, long-press preview and watched/progress records are all
+// per-section (watched/progress live in separate localStorage keys).
+// English subtitles are burned into the video frames — there is no
+// subtitle file to translate, so the player says so plainly instead
+// of pretending a Chinese translation exists. Playback: HLS via hls.js.
 'use strict';
 
 const LS_WATCHED = 'aavv-watched-v1';
 const LS_PROGRESS = 'aavv-progress-v1';
+const LS_WATCHED_EN = 'aavv-watched-en-v1';
+const LS_PROGRESS_EN = 'aavv-progress-en-v1';
+const LS_SECTION = 'aavv-section-v1';
 const PAGE_SIZE = 24;
 
+// Section: 'zh' (default) or 'en'. Persisted; the site always opens
+// on the Chinese section unless the user last chose English.
+let section = 'zh';
+try {
+  const saved = localStorage.getItem(LS_SECTION);
+  if (saved === 'en' || saved === 'zh') section = saved;
+} catch (e) { /* private mode: stay on zh */ }
+function siteTitle() { return section === 'en' ? '成人英文影片' : '成人中文影片'; }
+
+const catalogs = { zh: [], en: [] };
+const manifestUpdatedBy = { zh: null, en: null };
 let videos = [];
 let filtered = [];
 let shown = 0;
@@ -35,10 +55,20 @@ const overlay = $('playerOverlay'), video = $('video'), videoWrap = $('videoWrap
   playBtn = $('playBtn'), playIcon = $('playIcon'), pauseIcon = $('pauseIcon'),
   noStream = $('noStream');
 
-const watchedSet = new Set(JSON.parse(localStorage.getItem(LS_WATCHED) || '[]'));
-const progressMap = JSON.parse(localStorage.getItem(LS_PROGRESS) || '{}');
-const saveWatched = () => localStorage.setItem(LS_WATCHED, JSON.stringify([...watchedSet]));
-const saveProgress = () => localStorage.setItem(LS_PROGRESS, JSON.stringify(progressMap));
+// Watched state + resume positions live in localStorage only, kept
+// SEPARATE per section so the two sections never mix records.
+const watchedStore = {
+  zh: new Set(JSON.parse(localStorage.getItem(LS_WATCHED) || '[]')),
+  en: new Set(JSON.parse(localStorage.getItem(LS_WATCHED_EN) || '[]')),
+};
+const progressStore = {
+  zh: JSON.parse(localStorage.getItem(LS_PROGRESS) || '{}'),
+  en: JSON.parse(localStorage.getItem(LS_PROGRESS_EN) || '{}'),
+};
+let watchedSet = watchedStore[section];
+let progressMap = progressStore[section];
+const saveWatched = () => localStorage.setItem(section === 'en' ? LS_WATCHED_EN : LS_WATCHED, JSON.stringify([...watchedSet]));
+const saveProgress = () => localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap));
 
 const filters = { q: '', genres: new Set(), maker: '', actress: '', director: '', label: '', watched: 'all', dur: 'all', sort: 'new' };
 
@@ -63,9 +93,10 @@ function fmtSyncDate(iso) {
   return `片單已更新 ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${part}${hh}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-// Display code: strip the "-CHINESE-SUBTITLE" suffix stored in the data
-// (e.g. "IPZZ-997-CHINESE-SUBTITLE" shows as "IPZZ-997", like the Space).
-function displayCode(v) { return String(v.code || '').replace(/-CHINESE-SUBTITLE$/, ''); }
+// Display code: strip the "-CHINESE-SUBTITLE" / "-ENGLISH-SUBTITLE"
+// suffix stored in the data (e.g. "IPZZ-997-CHINESE-SUBTITLE" shows
+// as "IPZZ-997", like the Space).
+function displayCode(v) { return String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, ''); }
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
 function activeFilterCount() {
   return filters.genres.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
@@ -128,6 +159,7 @@ function cardHTML(v) {
   return `<button class="card" data-code="${esc(v.code)}" type="button">
     <div class="thumb${watched ? ' watched' : ''}">${cover}
       ${watched ? '<span class="watched-badge">已看</span>' : ''}
+      ${section === 'en' ? '<span class="sub-badge">英文字幕</span>' : ''}
       ${v.duration_sec ? `<span class="dur">${fmtDur(v.duration_sec)}</span>` : ''}
       ${progBar}
     </div>
@@ -193,7 +225,17 @@ function gotoPage(p) {
   shown = 0;
   while (shown < target) renderGrid(false);
   renderPager();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  // Jump to the first card of the target page, NOT the very top: pages
+  // are cumulative (page N = first N x 24 shown), so page N's first card
+  // is child (N-1)*24. Scroll it to just below the sticky header so the
+  // page you asked for is actually what you see.
+  const anchor = grid.children[(p - 1) * PAGE_SIZE];
+  if (anchor) {
+    const top = anchor.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 function doJumpPage() {
   const n = parseInt(jumpPageInput.value, 10);
@@ -253,7 +295,7 @@ function renderChipGroup(el, values, key, defaultN, isSelected, onChipClick) {
 function buildFacets() {
   const genres = new Map(), makers = new Map(), actresses = new Map(), directors = new Map(), labels = new Map();
   for (const v of videos) {
-    for (const g of v.genres || []) if (g !== '中文字幕') genres.set(g, (genres.get(g) || 0) + 1);
+    for (const g of v.genres || []) if (g !== '中文字幕' && g !== '英文字幕') genres.set(g, (genres.get(g) || 0) + 1);
     if (v.maker) makers.set(v.maker, (makers.get(v.maker) || 0) + 1);
     if (v.director) directors.set(v.director, (directors.get(v.director) || 0) + 1);
     if (v.label) labels.set(v.label, (labels.get(v.label) || 0) + 1);
@@ -284,7 +326,7 @@ function setMediaTitle(playing) {
       navigator.mediaSession.metadata = playing ? new MediaMetadata({ title: '正在播放影片...' }) : null;
     }
   } catch (e) { /* older browsers: no Media Session */ }
-  document.title = playing ? '正在播放影片...' : '成人中文影片';
+  document.title = playing ? '正在播放影片...' : siteTitle();
 }
 // Every video opened is one step in the browser history, exactly like
 // opening a new page: opening pushes a state, a right swipe / ← 返回 /
@@ -318,25 +360,32 @@ function saveViewPosition() {
 function openVideo(code, opts = {}) {
   const v = videos.find((x) => x.code === code);
   if (!v) return;
+  closePreview(); // never let a sticky preview cover the full player
   current = v;
   if (!opts.fromHistory) listScrollY = window.scrollY;
   setMediaTitle(true);
   $('pCode').textContent = displayCode(v);
   $('pDur').textContent = v.duration_sec ? fmtDur(v.duration_sec) : '';
   $('pTitleZh').textContent = titleOf(v);
+  // English section: say plainly that the subtitles are burned into
+  // the frames — there is no subtitle file, so no Chinese translation
+  // exists and no fake "translated subtitle" is ever shown. Zooming is
+  // the existing fullscreen + player zoom; there is no fake subtitle
+  // font-size button (there is no subtitle text to enlarge).
+  $('pSubNote').hidden = section !== 'en';
   const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
     ['發行日期', v.release_date || '—'],
     ['番號', `<span class="code-font">${esc(displayCode(v))}</span>`],
     ...(v.title_jp ? [['標題', esc(v.title_jp)]] : []),
     ['女優', (v.actresses || []).map((a) => link('actress', a)).join('、') || '—'],
-    ['類型', (v.genres || []).filter((g) => g !== '中文字幕').join('、') || '—'],
+    ['類型', (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').join('、') || '—'],
     ['發行商', v.maker ? link('maker', v.maker) : '—'],
     ['導演', v.director ? link('director', v.director) : '—'],
     ['標籤', v.label ? link('label', v.label) : '—'],
   ];
   $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
-  $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕').map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
+  $('pGenres').innerHTML = (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').map((g) => `<button class="chip" data-g="${esc(g)}" type="button">${esc(g)}</button>`).join('');
   $('pGenres').querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { closeToList(); filters.genres = new Set([c.dataset.g]); syncPanel(); applyFilters(); window.scrollTo({ top: 0 }); }));
   $('pMeta').querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
     closeToList();
@@ -450,11 +499,14 @@ function extractStream(html) {
   return null;
 }
 function detailSlug(v) {
+  // Full detail slug including the section suffix, e.g.
+  // "ebwh-365-english-subtitle" or "ipzz-997-chinese-subtitle".
   if (v.source_url) {
-    const m = v.source_url.match(/\/([a-z0-9]+-\d+)-chinese-subtitle/i);
-    if (m) return m[1];
+    const m = v.source_url.match(/\/([a-z0-9]+-\d+)-(chinese|english)-subtitle/i);
+    if (m) return `${m[1]}-${m[2].toLowerCase()}-subtitle`;
   }
-  return String(v.code || '').replace(/-CHINESE-SUBTITLE$/i, '').toLowerCase();
+  const base = String(v.code || '').replace(/-(CHINESE|ENGLISH)-SUBTITLE$/i, '').toLowerCase();
+  return section === 'en' ? `${base}-english-subtitle` : `${base}-chinese-subtitle`;
 }
 // kind: 'loading' | 'error' | 'ok'. The overlay is hidden the moment
 // playback really starts (see the 'playing'/'loadeddata' listeners below);
@@ -504,7 +556,7 @@ async function resolveStream(v) {
   }
   // 2) Live re-fetch from the detail page.
   try {
-    const r = await fetchWithTimeout(`https://missav.living/${detailSlug(v)}-chinese-subtitle`, 12000);
+    const r = await fetchWithTimeout(`https://missav.living/${detailSlug(v)}`, 12000);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const html = await r.text();
     const url = extractStream(html);
@@ -821,16 +873,28 @@ $('watchedBtn').addEventListener('click', () => {
 
 // ---------- Long-press highlight preview ----------
 // Hold a card cover (~500ms, without moving) to preview a muted highlight
-// clip from the middle of the video; release to stop. A plain tap still
+// clip from the middle of the video. The preview is STICKY: once it opens
+// it keeps playing — releasing your finger does NOT stop it; only a tap
+// somewhere else (outside the preview) closes it. A plain tap still
 // opens the full player. The phone's own long-press menu (share / save /
 // copy) is suppressed: contextmenu is cancelled and the cover has
 // -webkit-touch-callout: none in CSS, so a long press triggers OUR
 // preview, not the system menu.
+//
+// Speed: the old flow waited for the 500ms hold AND THEN fetched the
+// playlist to verify the stored stream before attaching anything, so the
+// first frame took seconds. Now three things happen in parallel while the
+// finger is still holding: (1) on pointerdown we prefetch the stream
+// resolution and preload hls.js, so it is usually done by the time the
+// 500ms hold fires; (2) on open we attach the stored stream immediately
+// (optimistic) and start playing at once; (3) verification runs in the
+// background and only re-attaches if the stored stream turns out dead.
 const previewOverlay = $('previewOverlay'), previewVideo = $('previewVideo'),
   previewLabel = $('previewLabel'), previewHint = $('previewHint');
 const LONG_PRESS_MS = 500, MOVE_CANCEL_PX = 12;
 let lpTimer = null, lpCard = null, lpPointerId = null, lpX = 0, lpY = 0,
-  lpFired = false, previewHls = null, suppressClickUntil = 0;
+  lpFired = false, previewHls = null, suppressClickUntil = 0,
+  previewPrefetch = null, previewAttachedUrl = null;
 function cancelLongPressTimer() {
   if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
   lpCard = null; lpPointerId = null;
@@ -848,13 +912,33 @@ async function resolvePreviewStream(v) {
     } catch (e) { /* fall through to live re-fetch */ }
   }
   try {
-    const r = await fetchWithTimeout(`https://missav.living/${detailSlug(v)}-chinese-subtitle`, 12000);
+    const r = await fetchWithTimeout(`https://missav.living/${detailSlug(v)}`, 12000);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const html = await r.text();
     const url = extractStream(html);
     if (url) { v.stream_url = url; return url; }
   } catch (e) { /* no live stream either */ }
   return null;
+}
+// Stream resolution is cached per video for 60s and shared: the prefetch
+// on pointerdown, the optimistic open, and the error fallback all await
+// the SAME promise instead of each fetching the playlist / detail page.
+const previewStreamCache = new Map();
+function getPreviewStream(v) {
+  const hit = previewStreamCache.get(v.code);
+  if (hit && Date.now() - hit.at < 60000) return hit.promise;
+  const promise = resolvePreviewStream(v);
+  previewStreamCache.set(v.code, { promise, at: Date.now() });
+  return promise;
+}
+// Start resolving this video's stream (and preload hls.js) while the
+// finger is still holding the card, so playback can start the moment the
+// 500ms hold fires instead of only then starting to fetch.
+function prefetchPreview(code) {
+  const v = videos.find((x) => x.code === code);
+  if (!v) return;
+  if (!window.Hls) ensureHls(); // Safari: native HLS, this is a no-op
+  previewPrefetch = { code, promise: getPreviewStream(v) };
 }
 async function openPreview(code) {
   const v = videos.find((x) => x.code === code);
@@ -897,7 +981,7 @@ async function openPreview(code) {
     if (p && p.catch) p.catch(() => { previewHint.textContent = '點一下開始預覽'; });
   };
   previewVideo.addEventListener('playing', () => {
-    previewHint.textContent = '預覽中，放開停止';
+    previewHint.textContent = '預覽中，點其他地方取消';
     seekToHighlight();
   }, { once: true });
   // If the video pauses again after the seek (buffering), resume it.
@@ -909,14 +993,15 @@ async function openPreview(code) {
     if (!triedRefetch) {
       triedRefetch = true;
       previewHint.textContent = '串流失效，重新取得中…';
-      const url = await resolvePreviewStream(v);
+      const url = await getPreviewStream(v); // shared cached promise
       if (previewOverlay.hidden) return;
-      if (url) { attachPreview(url); return; }
+      if (url && url !== previewAttachedUrl) { attachPreview(url); return; }
     }
     previewHint.textContent = '預覽無法播放';
   };
   previewVideo.addEventListener('error', onPreviewError, { once: true });
   const attachPreview = (url) => {
+    previewAttachedUrl = url;
     if (previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
       previewVideo.src = url;
       startPlayback(); // play first; metadata/seek happen after playback starts
@@ -934,10 +1019,24 @@ async function openPreview(code) {
       });
     }
   };
-  const url = await resolvePreviewStream(v);
+  // Optimistic attach: play the stored stream AT ONCE instead of waiting
+  // for verification — the playlist fetch usually finished during the
+  // 500ms hold (prefetch), and a dead stored URL is caught by the error
+  // handler / the background check below, which re-attaches a live one.
+  previewAttachedUrl = null;
+  if (v.stream_url) attachPreview(v.stream_url);
+  // Background verification (reuses the prefetched promise when the hold
+  // already started it): only re-attach if the stored stream turned out
+  // dead AND nothing is playing yet — never interrupt a playing preview.
+  const prefetched = (previewPrefetch && previewPrefetch.code === code) ? previewPrefetch.promise : null;
+  previewPrefetch = null;
+  const url = await (prefetched || getPreviewStream(v));
   if (previewOverlay.hidden) return; // closed while resolving
-  if (!url) { previewHint.textContent = '這部片沒有可預覽的片段'; return; }
-  attachPreview(url);
+  if (!url) {
+    if (previewVideo.paused && !previewVideo.currentTime) previewHint.textContent = '這部片沒有可預覽的片段';
+    return;
+  }
+  if (url !== previewAttachedUrl && previewVideo.paused && !previewVideo.currentTime) attachPreview(url);
 }
 function closePreview() {
   if (previewOverlay.hidden) return;
@@ -949,6 +1048,8 @@ function closePreview() {
   previewVideo.removeAttribute('src');
   previewVideo.removeAttribute('poster');
   previewVideo.load();
+  previewAttachedUrl = null;
+  previewPrefetch = null;
   if (previewHls) { previewHls.destroy(); previewHls = null; }
 }
 grid.addEventListener('pointerdown', (e) => {
@@ -956,6 +1057,7 @@ grid.addEventListener('pointerdown', (e) => {
   if (!card) return;
   cancelLongPressTimer();
   lpCard = card; lpPointerId = e.pointerId; lpX = e.clientX; lpY = e.clientY; lpFired = false;
+  prefetchPreview(card.dataset.code); // resolve the stream + preload hls.js during the hold
   lpTimer = setTimeout(() => {
     lpTimer = null;
     lpFired = true;
@@ -967,17 +1069,27 @@ grid.addEventListener('pointermove', (e) => {
 });
 function endLongPress(e) {
   if (lpTimer) cancelLongPressTimer();
-  else if (lpFired && (!e || e.pointerId === lpPointerId)) { lpFired = false; closePreview(); }
+  // Releasing the finger NO LONGER closes the preview: once opened it
+  // stays playing until a tap somewhere else (see the document-level
+  // pointerdown below). Just clear the flag.
+  else if (lpFired && (!e || e.pointerId === lpPointerId)) { lpFired = false; }
 }
 grid.addEventListener('pointerup', endLongPress);
 grid.addEventListener('pointercancel', endLongPress);
+// Sticky preview: a tap anywhere OUTSIDE the preview overlay closes it.
+// The pointerdown that started the long-press happened while the overlay
+// was hidden, so it never triggers this; the release pointerup is not a
+// pointerdown either, so the preview survives it.
+document.addEventListener('pointerdown', (e) => {
+  if (!previewOverlay.hidden && !previewOverlay.contains(e.target)) closePreview();
+});
 previewOverlay.addEventListener('click', closePreview);
 // If autoplay was blocked, tapping the preview video itself resumes it
 // instead of closing the preview (the overlay click above would close it).
 previewVideo.addEventListener('click', (e) => {
   e.stopPropagation();
   if (previewVideo.paused) {
-    previewHint.textContent = '預覽中，放開停止';
+    previewHint.textContent = '預覽中，點其他地方取消';
     const p = previewVideo.play();
     if (p && p.catch) p.catch(() => { previewHint.textContent = '點一下開始預覽'; });
   }
@@ -1032,27 +1144,40 @@ async function fetchJsonWithRetry(url, tries = 2) {
 }
 const byNew = (a, b) => (b.release_date || '').localeCompare(a.release_date || '');
 async function loadCatalog() {
+  // Load BOTH sections (each into its own catalog, never mixed). Each
+  // part renders as soon as it arrives; a failed part is retried once
+  // then skipped, never blanking the whole list.
+  let facetsBuiltFor = null;
+  const renderIfActive = (key, done, totalParts) => {
+    if (key !== section) return;
+    videos = catalogs[key];
+    manifestUpdated = manifestUpdatedBy[key];
+    if (videos.length) {
+      if (facetsBuiltFor !== key) { buildFacets(); facetsBuiltFor = key; }
+      applyFilters();
+    } else {
+      countLine.textContent = `片單載入中… ${done}/${totalParts}`;
+    }
+  };
+  const loadOne = async (manifestPath, key) => {
+    try {
+      const man = await fetchJsonWithRetry(manifestPath);
+      manifestUpdatedBy[key] = man.updated || null;
+      const totalParts = man.parts.length;
+      let done = 0;
+      await Promise.all(man.parts.map((p) => fetchJsonWithRetry(p)
+        .then((chunk) => {
+          catalogs[key].push(...(Array.isArray(chunk) ? chunk : []));
+          catalogs[key].sort(byNew);
+        })
+        .catch(() => { /* one bad part must not blank the whole list */ })
+        .finally(() => { done++; renderIfActive(key, done, totalParts); })));
+    } catch (e) { /* e.g. the English manifest is not deployed yet */ }
+  };
   try {
-    const man = await fetchJsonWithRetry('data/manifest.json');
-    manifestUpdated = man.updated || null;
-    const totalParts = man.parts.length;
-    let done = 0;
-    let facetsBuilt = false;
-    await Promise.all(man.parts.map((p) => fetchJsonWithRetry(p)
-      .then((chunk) => {
-        videos.push(...(Array.isArray(chunk) ? chunk : []));
-        videos.sort(byNew);
-      })
-      .catch(() => { /* one bad part must not blank the whole list */ })
-      .finally(() => {
-        done++;
-        if (videos.length) {
-          if (!facetsBuilt) { buildFacets(); facetsBuilt = true; }
-          applyFilters();
-        } else {
-          countLine.textContent = `片單載入中… ${done}/${totalParts}`;
-        }
-      })));
+    await Promise.all([loadOne('data/manifest.json', 'zh'), loadOne('data/en-manifest.json', 'en')]);
+    videos = catalogs[section];
+    manifestUpdated = manifestUpdatedBy[section];
     if (!videos.length) throw new Error('empty catalog');
     buildFacets();
     applyFilters();
@@ -1061,4 +1186,40 @@ async function loadCatalog() {
     countLine.textContent = '';
   }
 }
+
+// ---------- Section switch: 中文區 / 英文區 ----------
+// Everything follows the section: list, search, filters, sort, paging,
+// Load More, player, long-press preview and watched/progress records.
+// Filters reset on switch (each section starts unfiltered); the two
+// catalogs are never merged.
+function switchSection(next) {
+  if (next === section || (next !== 'zh' && next !== 'en')) return;
+  section = next;
+  try { localStorage.setItem(LS_SECTION, section); } catch (e) { /* ignore */ }
+  watchedSet = watchedStore[section];
+  progressMap = progressStore[section];
+  videos = catalogs[section] || [];
+  manifestUpdated = manifestUpdatedBy[section];
+  filters.genres = new Set(); filters.maker = ''; filters.actress = ''; filters.director = ''; filters.label = '';
+  filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
+  document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => {
+    const on = b.dataset.section === section;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.title = siteTitle();
+  buildFacets();
+  syncPanel();
+  applyFilters();
+  window.scrollTo({ top: 0 });
+}
+document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => b.addEventListener('click', () => switchSection(b.dataset.section)));
+// The saved section may be English: reflect it in the toggle on load
+// (default is Chinese, so nothing changes for a first visit).
+document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => {
+  const on = b.dataset.section === section;
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-selected', on ? 'true' : 'false');
+});
+document.title = siteTitle();
 loadCatalog();

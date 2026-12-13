@@ -17,6 +17,16 @@
 body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", system-ui, sans-serif; }
 .code-font { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 
+/* Section switch (中文區 / 英文區) in the top bar; default is 中文區 */
+.section-seg { flex: 0 0 auto; }
+.section-seg .seg-btn { padding: 8px 14px; font-size: 14px; }
+.sub-badge { position: absolute; right: 8px; top: 8px; background: rgba(0,0,0,.75); color: var(--gold); padding: 4px 8px; border-radius: 6px; font-size: 13px; }
+/* English-section subtitle note in the player details: the subtitles
+   are burned into the frames, no subtitle file exists, so no Chinese
+   translation is possible. */
+.sub-note { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--gold); background: rgba(245,197,24,.08); border: 1px solid rgba(245,197,24,.35); border-radius: var(--radius); padding: 8px 10px; }
+.sub-note[hidden] { display: none; }
+
 /* Header: sticky, search + filter + update, no big title */
 .topbar { position: sticky; top: 0; z-index: 30; background: rgba(11,11,15,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
 .topbar-inner { max-width: 1152px; margin: 0 auto; padding: 8px 12px; display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; }
