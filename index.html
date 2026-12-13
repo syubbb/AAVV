@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>成人中文影片</title>
-<link rel="stylesheet" href="style.css?v=20261213e">
+<link rel="stylesheet" href="style.css?v=20261213g">
 </head>
 <body>
 <header class="topbar">
@@ -44,6 +44,7 @@
     <div class="filter-group"><h3>導演</h3><div id="directorChips" class="chips"></div></div>
     <div class="filter-group"><h3>標籤</h3><div id="labelChips" class="chips"></div></div>
     <div class="filter-group"><h3>熱門女優</h3><div id="actressChips" class="chips"></div></div>
+    <button id="collapseFilterBtn" class="collapse-filter" type="button">收起篩選</button>
   </div>
 </header>
 
@@ -55,6 +56,18 @@
   <div id="emptyState" class="empty" hidden>沒有符合的影片，換個條件試試。</div>
   <div class="pager"><button id="moreBtn" class="btn" type="button">載入更多</button></div>
 </main>
+
+<!-- Fixed bottom pagination bar: always visible while scrolling the list -->
+<div id="pageBar" class="page-bar" aria-label="分頁">
+  <button id="prevPageBtn" class="page-btn" type="button">上一頁</button>
+  <div id="pageNums" class="page-nums"></div>
+  <button id="nextPageBtn" class="page-btn" type="button">下一頁</button>
+  <span id="pageInfo" class="page-info">第 0 / 0 頁</span>
+  <div class="page-jump">
+    <input id="jumpPageInput" inputmode="numeric" placeholder="頁碼" aria-label="跳轉頁數">
+    <button id="jumpPageBtn" class="page-btn" type="button">跳轉</button>
+  </div>
+</div>
 
 <!-- Player overlay -->
 <div id="playerOverlay" class="overlay" hidden>
@@ -133,6 +146,15 @@
   </div>
 </div>
 
-<script src="app.js?v=20261213e"></script>
+<!-- Long-press highlight preview (opened by holding a card cover) -->
+<div id="previewOverlay" class="preview-overlay" hidden>
+  <div class="preview-box">
+    <video id="previewVideo" playsinline muted loop></video>
+    <div id="previewLabel" class="preview-label"></div>
+    <div id="previewHint" class="preview-hint">預覽中，放開停止</div>
+  </div>
+</div>
+
+<script src="app.js?v=20261213g"></script>
 </body>
 </html>

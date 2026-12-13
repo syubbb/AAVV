@@ -51,9 +51,26 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.more-chip { color: var(--gold); }
+.collapse-filter { width: 100%; margin-top: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px; font-size: 14px; cursor: pointer; }
 
-/* Main content */
-.main { max-width: 1152px; margin: 0 auto; padding: 0 12px 40px; }
+/* Fixed bottom pagination bar: pinned to the viewport bottom, always
+   visible while scrolling the list. Only this bar is fixed — the
+   "Load More" button stays at the bottom of the list and scrolls away. */
+.page-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: rgba(11,11,15,.97); border-top: 1px solid var(--border); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.page-btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.page-btn:disabled { opacity: .4; cursor: default; }
+.page-nums { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.page-num { min-width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer; padding: 0 6px; }
+.page-num.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.page-ellipsis { color: var(--dim); padding: 0 2px; }
+.page-info { font-size: 13px; color: var(--dim); white-space: nowrap; }
+.page-jump { display: flex; gap: 6px; align-items: center; }
+#jumpPageInput { width: 64px; padding: 6px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; text-align: center; }
+#jumpPageInput::placeholder { color: var(--dim); }
+
+/* Main content: extra bottom padding so the fixed page bar never covers the last cards / Load More button */
+.main { max-width: 1152px; margin: 0 auto; padding: 0 12px 110px; }
 .count-line { font-size: 18px; margin: 14px 0 4px; }
 .sync-line { font-size: 16px; color: var(--dim); margin: 0 0 8px; }
 .active-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
@@ -64,8 +81,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding-top: 8px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-.card { background: var(--surface); border-radius: var(--radius); overflow: hidden; cursor: pointer; border: 0; text-align: left; padding: 0; color: inherit; font: inherit; }
-.thumb { position: relative; aspect-ratio: 16 / 9; background: var(--surface-alt); }
+.card { background: var(--surface); border-radius: var(--radius); overflow: hidden; cursor: pointer; border: 0; text-align: left; padding: 0; color: inherit; font: inherit; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.card img { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.thumb { position: relative; aspect-ratio: 16 / 9; background: var(--surface-alt); touch-action: pan-y; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb.watched img { opacity: .55; }
 .thumb .nocover { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 14px; font-weight: 700; padding: 8px; text-align: center; }
@@ -81,11 +99,21 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .pager { text-align: center; padding: 20px 0 8px; }
 .pager .btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
 
+/* Long-press highlight preview overlay */
+.preview-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.88); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.preview-overlay[hidden] { display: none; }
+.preview-box { width: min(92vw, 640px); }
+.preview-box video { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; border-radius: var(--radius); }
+.preview-label { margin-top: 10px; font-size: 15px; color: var(--accent); font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; text-align: center; }
+.preview-hint { margin-top: 4px; font-size: 13px; color: var(--dim); text-align: center; }
+
 /* Player overlay */
 .overlay { position: fixed; inset: 0; z-index: 50; background: #000; overflow-y: auto; }
 .overlay[hidden] { display: none; }
-.player-card { max-width: 1024px; margin: 0 auto; padding: 12px 12px 40px; padding-top: calc(12px + env(safe-area-inset-top)); }
-.player-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.player-card { max-width: 1024px; margin: 0 auto; padding: 0 12px 40px; }
+/* Player head (back + code + duration) is sticky: it stays pinned to the
+   top of the overlay while scrolling down through the video details. */
+.player-head { position: sticky; top: 0; z-index: 10; background: #000; display: flex; align-items: center; gap: 12px; padding: calc(12px + env(safe-area-inset-top)) 0 10px; margin-bottom: 10px; }
 .back-btn { background: rgba(255,255,255,.1); color: #fff; border: 0; border-radius: var(--radius); padding: 8px 12px; font-size: 14px; cursor: pointer; }
 .player-code { font-size: 14px; color: var(--accent); font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 .player-dur { font-size: 14px; color: rgba(255,255,255,.6); font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }

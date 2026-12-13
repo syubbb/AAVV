@@ -120,7 +120,7 @@ function cardHTML(v) {
   const watched = watchedSet.has(v.code);
   const code = displayCode(v);
   const cover = v.cover_url
-    ? `<img loading="lazy" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
+    ? `<img loading="lazy" draggable="false" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
     : `<div class="nocover">${esc(code)}</div>`;
   const prog = progressMap[v.code];
   const progBar = (prog && v.duration_sec) ? `<div class="card-progress"><i style="width:${Math.min(100, (prog / v.duration_sec) * 100)}%"></i></div>` : '';
@@ -147,7 +147,63 @@ function renderGrid(reset) {
   emptyState.hidden = filtered.length > 0;
   moreBtn.textContent = `載入更多（已顯示 ${shown} / ${filtered.length}）`;
   moreBtn.style.display = shown < filtered.length ? '' : 'none';
+  renderPager();
 }
+
+// ---------- Fixed bottom pagination ----------
+// The bar itself is position:fixed in CSS (always visible while scrolling);
+// "Load More" stays in the list and scrolls away. Paging renders the
+// list cumulatively up to the target page, so Load More and paging agree
+// on what "page N" means: page N = first N x 24 videos shown.
+const prevPageBtn = $('prevPageBtn'), nextPageBtn = $('nextPageBtn'),
+  pageNums = $('pageNums'), pageInfo = $('pageInfo'),
+  jumpPageInput = $('jumpPageInput'), jumpPageBtn = $('jumpPageBtn');
+function totalPages() { return filtered.length ? Math.ceil(filtered.length / PAGE_SIZE) : 0; }
+function currentPage() { return filtered.length ? Math.max(1, Math.ceil(shown / PAGE_SIZE)) : 0; }
+function pageWindow(total, cur) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  // 5 consecutive pages around the current one, plus first/last.
+  const start = Math.min(Math.max(cur - 2, 1), total - 4);
+  const set = new Set([1, total]);
+  for (let p = start; p <= start + 4; p++) set.add(p);
+  const pages = [...set].sort((a, b) => a - b);
+  const out = [];
+  for (let i = 0; i < pages.length; i++) {
+    if (i > 0 && pages[i] - pages[i - 1] > 1) out.push('…');
+    out.push(pages[i]);
+  }
+  return out;
+}
+function renderPager() {
+  const total = totalPages(), cur = currentPage();
+  pageInfo.textContent = `第 ${cur} / ${total} 頁`;
+  prevPageBtn.disabled = cur <= 1;
+  nextPageBtn.disabled = total === 0 || cur >= total;
+  pageNums.innerHTML = pageWindow(total, cur).map((p) => p === '…'
+    ? '<span class="page-ellipsis">…</span>'
+    : `<button class="page-num${p === cur ? ' on' : ''}" data-p="${p}" type="button">${p}</button>`).join('');
+  pageNums.querySelectorAll('.page-num').forEach((b) => b.addEventListener('click', () => gotoPage(Number(b.dataset.p))));
+}
+function gotoPage(p) {
+  const total = totalPages();
+  if (!total) return;
+  p = Math.min(total, Math.max(1, p));
+  const target = Math.min(p * PAGE_SIZE, filtered.length);
+  grid.innerHTML = '';
+  shown = 0;
+  while (shown < target) renderGrid(false);
+  renderPager();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function doJumpPage() {
+  const n = parseInt(jumpPageInput.value, 10);
+  if (!isNaN(n)) gotoPage(n);
+  jumpPageInput.value = '';
+}
+prevPageBtn.addEventListener('click', () => gotoPage(currentPage() - 1));
+nextPageBtn.addEventListener('click', () => gotoPage(currentPage() + 1));
+jumpPageBtn.addEventListener('click', doJumpPage);
+jumpPageInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doJumpPage(); });
 
 function renderActiveFilters() {
   const items = [];
@@ -175,6 +231,25 @@ function syncPanel() {
   actressChips.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', filters.actress === c.dataset.v));
 }
 
+// ---------- Full facets: every genre / maker / director / label /
+// actress in the catalog is selectable. Each group shows its most common
+// values first, with a "顯示全部（共 N 個）" button that expands to the
+// complete list — nothing is cut off at top-40 / top-20 any more.
+// (Genres: 225, makers: 105, directors: 202, labels: 137, actresses: 799.)
+const expandedGroups = new Set();
+function renderChipGroup(el, values, key, defaultN, isSelected, onChipClick) {
+  const showAll = expandedGroups.has(key);
+  const list = showAll ? values : values.slice(0, defaultN);
+  el.innerHTML = chipHTML(list, isSelected)
+    + (values.length > defaultN ? `<button class="chip more-chip" type="button">${showAll ? '收起' : `顯示全部（共 ${values.length} 個）`}</button>` : '');
+  el.querySelectorAll('.chip:not(.more-chip)').forEach((c) => c.addEventListener('click', () => onChipClick(c.dataset.v)));
+  const more = el.querySelector('.more-chip');
+  if (more) more.addEventListener('click', () => {
+    if (expandedGroups.has(key)) expandedGroups.delete(key); else expandedGroups.add(key);
+    renderChipGroup(el, values, key, defaultN, isSelected, onChipClick);
+    syncPanel();
+  });
+}
 function buildFacets() {
   const genres = new Map(), makers = new Map(), actresses = new Map(), directors = new Map(), labels = new Map();
   for (const v of videos) {
@@ -184,22 +259,19 @@ function buildFacets() {
     if (v.label) labels.set(v.label, (labels.get(v.label) || 0) + 1);
     for (const a of v.actresses || []) actresses.set(a, (actresses.get(a) || 0) + 1);
   }
-  const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map((e) => e[0]);
-  genreChips.innerHTML = chipHTML(top(genres, 40), (g) => filters.genres.has(g));
-  makerChips.innerHTML = chipHTML(top(makers, 20), (v) => filters.maker === v);
-  directorChips.innerHTML = chipHTML(top(directors, 20), (v) => filters.director === v);
-  labelChips.innerHTML = chipHTML(top(labels, 20), (v) => filters.label === v);
-  actressChips.innerHTML = chipHTML(top(actresses, 20), (v) => filters.actress === v);
-  genreChips.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
-    const g = c.dataset.v;
+  const all = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+  const single = (key) => (val) => {
+    filters[key] = filters[key] === val ? '' : val;
+    syncPanel(); applyFilters();
+  };
+  renderChipGroup(genreChips, all(genres), 'genres', 40, (g) => filters.genres.has(g), (g) => {
     filters.genres.has(g) ? filters.genres.delete(g) : filters.genres.add(g);
     syncPanel(); applyFilters();
-  }));
-  const single = (el, key) => el.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => {
-    filters[key] = filters[key] === c.dataset.v ? '' : c.dataset.v;
-    syncPanel(); applyFilters();
-  }));
-  single(makerChips, 'maker'); single(directorChips, 'director'); single(labelChips, 'label'); single(actressChips, 'actress');
+  });
+  renderChipGroup(makerChips, all(makers), 'maker', 20, (v) => filters.maker === v, single('maker'));
+  renderChipGroup(directorChips, all(directors), 'director', 20, (v) => filters.director === v, single('director'));
+  renderChipGroup(labelChips, all(labels), 'label', 20, (v) => filters.label === v, single('label'));
+  renderChipGroup(actressChips, all(actresses), 'actress', 20, (v) => filters.actress === v, single('actress'));
 }
 
 // ---------- Player ----------
@@ -402,12 +474,56 @@ video.addEventListener('error', () => {
 });
 
 function closePlayer() {
+  saveCurrentProgress();
   if (hls) { hls.destroy(); hls = null; }
   video.pause(); video.removeAttribute('src'); video.load();
   overlay.hidden = true;
   document.body.style.overflow = '';
   current = null;
 }
+
+// Save where you are right now, so swiping away (or closing) and coming
+// back resumes instead of starting over.
+function saveCurrentProgress() {
+  if (!current || !video.duration || !video.currentTime) return;
+  if (video.currentTime > 10 && video.currentTime < video.duration - 20) {
+    progressMap[current.code] = Math.floor(video.currentTime);
+    saveProgress();
+  }
+}
+
+// ---------- Swipe to next / previous video ----------
+// In the player, swipe left = next video, swipe right = previous video,
+// following the current list order (filtered). Vertical swipes scroll the
+// details and do nothing. The position you leave is saved immediately
+// (saveCurrentProgress), so swiping back resumes where you left off.
+function navVideo(dir) {
+  if (!current || !filtered.length) return;
+  const idx = filtered.findIndex((x) => x.code === current.code);
+  if (idx < 0) return;
+  const next = filtered[(idx + dir + filtered.length) % filtered.length];
+  if (!next || next.code === current.code) return;
+  saveCurrentProgress();
+  openVideo(next.code);
+  overlay.scrollTop = 0;
+}
+let swipeStart = null;
+function swipeTargetOk(t) { return !!t.closest && !t.closest('.timebar, input, select, textarea'); }
+overlay.addEventListener('pointerdown', (e) => {
+  if (overlay.hidden || !swipeTargetOk(e.target)) return;
+  swipeStart = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
+});
+overlay.addEventListener('pointerup', (e) => {
+  if (!swipeStart || e.pointerId !== swipeStart.id) { swipeStart = null; return; }
+  const dx = e.clientX - swipeStart.x, dy = e.clientY - swipeStart.y;
+  const dt = Date.now() - swipeStart.t;
+  swipeStart = null;
+  if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && dt < 800) {
+    suppressClickUntil = Date.now() + 400; // don't let the trailing tap pause/seek
+    navVideo(dx < 0 ? 1 : -1);
+  }
+});
+overlay.addEventListener('pointercancel', () => { swipeStart = null; });
 
 function setPlayIcon(playing) {
   playIcon.style.display = playing ? 'none' : '';
@@ -486,19 +602,21 @@ video.addEventListener('timeupdate', () => {
 });
 // Tap on the video itself: if the controls are hidden, the tap only
 // reveals them (no pause, no seek); if they are shown, it toggles play.
+// A tap that ends a swipe is ignored (the swipe already navigated).
 video.addEventListener('click', () => {
+  if (Date.now() < suppressClickUntil) return;
   if (!controlsVisible) { showControls(); return; }
   togglePlay();
 });
 videoWrap.addEventListener('mousemove', pokeControls);
 
-playBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePlay(); });
-$('back10Btn').addEventListener('click', (e) => { e.stopPropagation(); seekBy(-10); });
-$('fwd10Btn').addEventListener('click', (e) => { e.stopPropagation(); seekBy(10); });
+playBtn.addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() < suppressClickUntil) return; togglePlay(); });
+$('back10Btn').addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() < suppressClickUntil) return; seekBy(-10); });
+$('fwd10Btn').addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() < suppressClickUntil) return; seekBy(10); });
 // Tap zones: same gate — a tap while the controls are hidden only
 // reveals them; only a tap while they are shown actually seeks.
-$('tapLeft').addEventListener('click', () => { if (!controlsVisible) { showControls(); return; } seekBy(-10); });
-$('tapRight').addEventListener('click', () => { if (!controlsVisible) { showControls(); return; } seekBy(10); });
+$('tapLeft').addEventListener('click', () => { if (Date.now() < suppressClickUntil) return; if (!controlsVisible) { showControls(); return; } seekBy(-10); });
+$('tapRight').addEventListener('click', () => { if (Date.now() < suppressClickUntil) return; if (!controlsVisible) { showControls(); return; } seekBy(10); });
 $('fsBtn').addEventListener('click', (e) => {
   e.stopPropagation();
   if (document.fullscreenElement) document.exitFullscreen();
@@ -590,8 +708,92 @@ $('watchedBtn').addEventListener('click', () => {
   saveWatched(); saveProgress(); updateWatchedBtn(); renderCounts();
 });
 
+// ---------- Long-press highlight preview ----------
+// Hold a card cover (~500ms, without moving) to preview a muted highlight
+// clip from the middle of the video; release to stop. A plain tap still
+// opens the full player. The phone's own long-press menu (share / save /
+// copy) is suppressed: contextmenu is cancelled and the cover has
+// -webkit-touch-callout: none in CSS, so a long press triggers OUR
+// preview, not the system menu.
+const previewOverlay = $('previewOverlay'), previewVideo = $('previewVideo'),
+  previewLabel = $('previewLabel'), previewHint = $('previewHint');
+const LONG_PRESS_MS = 500, MOVE_CANCEL_PX = 12;
+let lpTimer = null, lpCard = null, lpPointerId = null, lpX = 0, lpY = 0,
+  lpFired = false, previewHls = null, suppressClickUntil = 0;
+function cancelLongPressTimer() {
+  if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+  lpCard = null; lpPointerId = null;
+}
+async function openPreview(code) {
+  const v = videos.find((x) => x.code === code);
+  if (!v) return;
+  suppressClickUntil = Date.now() + 600;
+  previewLabel.textContent = `${displayCode(v)} · 精彩預覽`;
+  previewHint.textContent = '預覽中，放開停止';
+  previewVideo.muted = true;
+  previewVideo.loop = true;
+  previewOverlay.hidden = false;
+  document.body.style.overflow = 'hidden';
+  if (!v.stream_url) { previewHint.textContent = '這部片沒有可預覽的片段'; return; }
+  const startAt = () => {
+    if (previewVideo.duration && isFinite(previewVideo.duration)) {
+      previewVideo.currentTime = Math.min(previewVideo.duration * 0.45, Math.max(0, previewVideo.duration - 20));
+    }
+    previewVideo.play().catch(() => {});
+  };
+  previewVideo.addEventListener('error', () => { previewHint.textContent = '預覽無法播放'; }, { once: true });
+  if (previewVideo.canPlayType('application/vnd.apple.mpegurl')) {
+    previewVideo.src = v.stream_url;
+    previewVideo.addEventListener('loadedmetadata', startAt, { once: true });
+  } else {
+    const ok = await ensureHls();
+    if (previewOverlay.hidden) return; // closed while loading
+    if (ok && window.Hls && Hls.isSupported()) {
+      previewHls = new Hls({ maxBufferLength: 30 });
+      previewHls.loadSource(v.stream_url);
+      previewHls.attachMedia(previewVideo);
+      previewHls.on(Hls.Events.MANIFEST_PARSED, startAt);
+      previewHls.on(Hls.Events.ERROR, () => { previewHint.textContent = '預覽無法播放'; });
+    } else previewHint.textContent = '預覽無法播放';
+  }
+}
+function closePreview() {
+  if (previewOverlay.hidden) return;
+  previewOverlay.hidden = true;
+  document.body.style.overflow = '';
+  suppressClickUntil = Date.now() + 400;
+  previewVideo.pause();
+  previewVideo.removeAttribute('src');
+  previewVideo.load();
+  if (previewHls) { previewHls.destroy(); previewHls = null; }
+}
+grid.addEventListener('pointerdown', (e) => {
+  const card = e.target.closest('.card');
+  if (!card) return;
+  cancelLongPressTimer();
+  lpCard = card; lpPointerId = e.pointerId; lpX = e.clientX; lpY = e.clientY; lpFired = false;
+  lpTimer = setTimeout(() => {
+    lpTimer = null;
+    lpFired = true;
+    openPreview(lpCard.dataset.code);
+  }, LONG_PRESS_MS);
+});
+grid.addEventListener('pointermove', (e) => {
+  if (lpTimer && e.pointerId === lpPointerId && (Math.abs(e.clientX - lpX) > MOVE_CANCEL_PX || Math.abs(e.clientY - lpY) > MOVE_CANCEL_PX)) cancelLongPressTimer();
+});
+function endLongPress(e) {
+  if (lpTimer) cancelLongPressTimer();
+  else if (lpFired && (!e || e.pointerId === lpPointerId)) { lpFired = false; closePreview(); }
+}
+grid.addEventListener('pointerup', endLongPress);
+grid.addEventListener('pointercancel', endLongPress);
+previewOverlay.addEventListener('click', closePreview);
+// Block the system long-press menu on covers so it never appears.
+grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
+
 // ---------- Grid wiring ----------
 grid.addEventListener('click', (e) => {
+  if (Date.now() < suppressClickUntil) return; // just finished a long-press preview: ignore the trailing tap
   const card = e.target.closest('.card');
   if (card) openVideo(card.dataset.code);
 });
@@ -602,6 +804,7 @@ clearSearchBtn.addEventListener('click', () => {
   searchInput.value = ''; filters.q = ''; syncClearSearchBtn(); applyFilters(); searchInput.focus();
 });
 filterBtn.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; });
+$('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = true; });
 document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.watched = b.dataset.v; syncPanel(); applyFilters(); }));
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });
