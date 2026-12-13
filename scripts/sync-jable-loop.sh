@@ -1,11 +1,12 @@
 #!/bin/bash
 # Jable Chinese-subtitle refresh loop — LOCAL fallback in case the
-# GitHub Actions workflow (.github/workflows/jable-sync.yml, every 3h)
+# GitHub Actions workflow (.github/workflows/jable-sync.yml, every hour)
 # is not live yet (e.g. the workflow file could not be pushed).
 # Same two-phase round as the workflow: hot newest 30 pages first
 # (fresh streams for the videos people open first), then 90 back-catalog
 # pages from data/jable-sync-state.json; the cycle restarts from page 1
-# when done. Sleeps 3h between rounds.
+# when done. Sleeps 1h between rounds (streams live ~3h, so an hourly
+# refresh keeps tokens fresh).
 # NOTE: this loop only syncs LOCAL files. Pushing to GitHub still needs
 # a manual push (approval) — run scripts push in batches like the other
 # syncs, or wait for the Actions workflow to take over.
@@ -39,6 +40,6 @@ while true; do
   else
     log "uncensored refresh FAILED; continuing anyway"
   fi
-  log "sleeping 2h (streams live ~3h, so refresh at most 2h after fetch)"
-  sleep 7200
+  log "sleeping 1h (streams live ~3h, hourly refresh keeps tokens fresh)"
+  sleep 3600
 done
