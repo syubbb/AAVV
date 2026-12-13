@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>成人中文影片</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <h1>成人中文影片</h1>
+  <div class="top-actions">
+    <span id="countLabel" class="count"></span>
+    <button id="refreshBtn" class="btn ghost" type="button">更新片單</button>
+  </div>
+</header>
+
+<section class="controls">
+  <input id="searchInput" type="search" placeholder="搜尋番號、標題、女優…" autocomplete="off">
+  <div class="filter-row">
+    <select id="makerSelect" aria-label="發行商"><option value="">全部發行商</option></select>
+    <select id="actressSelect" aria-label="女優"><option value="">全部女優</option></select>
+    <select id="watchedSelect" aria-label="已看狀態">
+      <option value="all">全部</option>
+      <option value="unwatched">未看</option>
+      <option value="watched">已看</option>
+    </select>
+    <select id="sortSelect" aria-label="排序">
+      <option value="new">最新上架</option>
+      <option value="old">最舊在前</option>
+      <option value="long">片長最長</option>
+      <option value="short">片長最短</option>
+    </select>
+  </div>
+  <div id="genreChips" class="chips"></div>
+  <div id="activeFilters" class="active-filters"></div>
+</section>
+
+<main id="grid" class="grid" aria-live="polite"></main>
+<div id="emptyState" class="empty" hidden>沒有符合的影片，換個條件試試。</div>
+<div class="pager"><button id="moreBtn" class="btn" type="button">載入更多</button></div>
+
+<!-- Player overlay -->
+<div id="playerOverlay" class="overlay" hidden>
+  <div class="player-card">
+    <div class="player-head">
+      <button id="backBtn" class="btn ghost" type="button">← 返回</button>
+      <div class="player-code"><span id="pCode"></span> <span id="pDur" class="muted"></span></div>
+    </div>
+    <div class="video-wrap" id="videoWrap">
+      <video id="video" playsinline preload="metadata"></video>
+      <button id="fsBtn" class="icon-btn fs" type="button" aria-label="全螢幕" title="全螢幕">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+      <button id="tapLeft" class="tap-zone left" type="button" aria-label="倒退 10 秒"></button>
+      <button id="tapRight" class="tap-zone right" type="button" aria-label="快進 10 秒"></button>
+      <div id="seekFlash" class="seek-flash" hidden></div>
+      <div class="center-controls" id="centerControls">
+        <button id="back10Btn" class="round-btn" type="button" aria-label="倒退 10 秒">
+          <svg viewBox="0 0 48 48" class="seek-icon"><path d="M24 8a16 16 0 1 1-11.3 4.7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M12 4v9h9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="31" text-anchor="middle" class="seek-num">10</text></svg>
+        </button>
+        <button id="playBtn" class="round-btn big" type="button" aria-label="播放 / 暫停">
+          <svg id="playIcon" viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" viewBox="0 0 24 24" width="34" height="34" fill="currentColor" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+        </button>
+        <button id="fwd10Btn" class="round-btn" type="button" aria-label="快進 10 秒">
+          <svg viewBox="0 0 48 48" class="seek-icon"><path d="M24 8a16 16 0 1 0 11.3 4.7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M36 4v9h-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="24" y="31" text-anchor="middle" class="seek-num">10</text></svg>
+        </button>
+      </div>
+      <div id="noStream" class="no-stream" hidden>暫無播放來源，下次同步會再補抓。</div>
+    </div>
+    <!-- Time bar: always BELOW the video frame, never over the buttons -->
+    <div class="timebar">
+      <input id="seekBar" type="range" min="0" max="1000" value="0" step="1" aria-label="進度">
+      <div class="time-row">
+        <span id="timeLabel">0:00:00 / 0:00:00</span>
+        <div class="quick-jumps">
+          <button type="button" data-jump="-600">−10分</button>
+          <button type="button" data-jump="-300">−5分</button>
+          <button type="button" data-jump="-60">−1分</button>
+          <button type="button" data-jump="60">+1分</button>
+          <button type="button" data-jump="300">+5分</button>
+          <button type="button" data-jump="600">+10分</button>
+        </div>
+      </div>
+      <div class="jump-row">
+        <input id="jumpInput" inputmode="numeric" placeholder="1:01:46" aria-label="跳到指定時間">
+        <button id="jumpBtn" class="btn small" type="button" aria-label="跳轉">↩</button>
+        <span id="jumpHint" class="hint">打數字自動補冒號，例：10146 → 1:01:46</span>
+      </div>
+    </div>
+    <div class="meta">
+      <h2 id="pTitleZh"></h2>
+      <p id="pTitleJp" class="muted"></p>
+      <dl id="pMeta"></dl>
+      <div id="pGenres" class="chips"></div>
+      <div class="meta-actions">
+        <button id="watchedBtn" class="btn" type="button">標記為已看</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
