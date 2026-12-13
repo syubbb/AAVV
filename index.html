@@ -4,8 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>成人中文影片</title>
-<link rel="stylesheet" href="style.css">
-<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<link rel="stylesheet" href="style.css?v=20261213b">
 </head>
 <body>
 <header class="topbar">
@@ -46,10 +45,10 @@
 </header>
 
 <main class="main">
-  <p id="countLine" class="count-line"></p>
+  <p id="countLine" class="count-line">載入中…</p>
   <p id="syncLine" class="sync-line"></p>
   <div id="activeFilters" class="active-filters"></div>
-  <div id="grid" class="grid" aria-live="polite"></div>
+  <div id="grid" class="grid" aria-live="polite"><p class="empty">片單載入中…</p></div>
   <div id="emptyState" class="empty" hidden>沒有符合的影片，換個條件試試。</div>
   <div class="pager"><button id="moreBtn" class="btn" type="button">載入更多</button></div>
 </main>
@@ -131,6 +130,6 @@
   </div>
 </div>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261213b"></script>
 </body>
 </html>

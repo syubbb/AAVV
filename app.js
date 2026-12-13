@@ -63,6 +63,9 @@ function fmtSyncDate(iso) {
   return `片單已更新 ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${part}${hh}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+// Display code: strip the "-CHINESE-SUBTITLE" suffix stored in the data
+// (e.g. "IPZZ-997-CHINESE-SUBTITLE" shows as "IPZZ-997", like the Space).
+function displayCode(v) { return String(v.code || '').replace(/-CHINESE-SUBTITLE$/, ''); }
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
 function activeFilterCount() {
   return filters.genres.size + (filters.maker ? 1 : 0) + (filters.actress ? 1 : 0)
@@ -75,7 +78,7 @@ function applyFilters() {
   const q = filters.q.trim().toLowerCase();
   filtered = videos.filter((v) => {
     if (q) {
-      const hay = [v.code, v.title_zh, v.title_jp, ...(v.actresses || [])].join(' ').toLowerCase();
+      const hay = [v.code, displayCode(v), v.title_zh, v.title_jp, ...(v.actresses || [])].join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
     if (filters.genres.size && ![...(filters.genres)].every((g) => (v.genres || []).includes(g))) return false;
@@ -113,9 +116,10 @@ function renderCounts() {
 
 function cardHTML(v) {
   const watched = watchedSet.has(v.code);
+  const code = displayCode(v);
   const cover = v.cover_url
-    ? `<img loading="lazy" src="${esc(v.cover_url)}" alt="${esc(v.code)}" onerror="this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(v.code)}</div>'">`
-    : `<div class="nocover">${esc(v.code)}</div>`;
+    ? `<img loading="lazy" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
+    : `<div class="nocover">${esc(code)}</div>`;
   const prog = progressMap[v.code];
   const progBar = (prog && v.duration_sec) ? `<div class="card-progress"><i style="width:${Math.min(100, (prog / v.duration_sec) * 100)}%"></i></div>` : '';
   const sub = [(v.actresses || []).join('、'), v.maker, v.release_date].filter(Boolean).join(' · ');
@@ -126,7 +130,7 @@ function cardHTML(v) {
       ${progBar}
     </div>
     <div class="card-body">
-      <div class="code">${esc(v.code)}</div>
+      <div class="code">${esc(code)}</div>
       <div class="title">${esc(titleOf(v))}</div>
       <div class="sub">${esc(sub)}</div>
     </div>
@@ -201,13 +205,13 @@ function openVideo(code) {
   const v = videos.find((x) => x.code === code);
   if (!v) return;
   current = v;
-  $('pCode').textContent = v.code;
+  $('pCode').textContent = displayCode(v);
   $('pDur').textContent = v.duration_sec ? fmtDur(v.duration_sec) : '';
   $('pTitleZh').textContent = titleOf(v);
   const link = (f, val) => `<button class="link" data-f="${f}" data-v="${esc(val)}" type="button">${esc(val)}</button>`;
   const rows = [
     ['發行日期', v.release_date || '—'],
-    ['番號', `<span class="code-font">${esc(v.code)}-CHINESE-SUBTITLE</span>`],
+    ['番號', `<span class="code-font">${esc(displayCode(v))}-CHINESE-SUBTITLE</span>`],
     ...(v.title_jp ? [['標題', esc(v.title_jp)]] : []),
     ['女優', (v.actresses || []).map((a) => link('actress', a)).join('、') || '—'],
     ['類型', (v.genres || []).filter((g) => g !== '中文字幕').join('、') || '—'],
@@ -244,6 +248,24 @@ function updateWatchedBtn() {
   $('watchedBtn').textContent = current && watchedSet.has(current.code) ? '標記為未看' : '標記為已看';
 }
 
+// hls.js is loaded lazily, only when a video is opened — the CDN script
+// used to sit in <head> and block the whole page (including the video
+// list) whenever it was slow. Safari plays HLS natively and needs no lib.
+let hlsScriptPromise = null;
+function ensureHls() {
+  if (window.Hls) return Promise.resolve(true);
+  if (!hlsScriptPromise) {
+    hlsScriptPromise = new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js';
+      s.onload = () => resolve(true);
+      s.onerror = () => resolve(false);
+      document.head.appendChild(s);
+    });
+  }
+  return hlsScriptPromise;
+}
+
 function loadStream(v) {
   noStream.textContent = '正在取得播放來源…';
   noStream.hidden = !v.stream_url;
@@ -258,15 +280,20 @@ function loadStream(v) {
   if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = v.stream_url;
     video.addEventListener('loadedmetadata', start, { once: true });
-  } else if (window.Hls && Hls.isSupported()) {
-    hls = new Hls({ maxBufferLength: 30 });
-    hls.loadSource(v.stream_url);
-    hls.attachMedia(video);
-    hls.on(Hls.Events.MANIFEST_PARSED, start);
-    hls.on(Hls.Events.ERROR, (_, data) => {
-      if (data.fatal) { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; noStream.hidden = false; }
+  } else {
+    ensureHls().then((ok) => {
+      if (current !== v) return; // player already closed / switched video
+      if (ok && window.Hls && Hls.isSupported()) {
+        hls = new Hls({ maxBufferLength: 30 });
+        hls.loadSource(v.stream_url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, start);
+        hls.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal) { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; noStream.hidden = false; }
+        });
+      } else { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; noStream.hidden = false; }
     });
-  } else { noStream.textContent = '這個串流目前無法播放，可能來源已失效。下次同步片單時會重新擷取。'; }
+  }
 }
 
 function closePlayer() {
@@ -451,16 +478,53 @@ $('refreshBtn').addEventListener('click', () => {
   alert('片單由 GitHub Actions 每天凌晨 3 點自動更新；也可以在 repo 的 Actions 頁按 Run workflow 手動更新。');
 });
 
-fetch('data/manifest.json')
-  .then((r) => r.json())
-  .then((man) => {
+// ---------- Catalog loading: progressive, fault-tolerant ----------
+// Old behaviour: fetch ALL 37 parts with one Promise.all and render only
+// at the very end — one slow/failed part (or a slow CDN script) left the
+// page blank with no message. Now each part renders as soon as it arrives,
+// a failed part is retried once then skipped (never blanks the whole list),
+// and the grid always shows a loading state instead of silent emptiness.
+async function fetchJsonWithRetry(url, tries = 2) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      if (i === tries - 1) throw e;
+      await new Promise((res) => setTimeout(res, 800));
+    }
+  }
+}
+const byNew = (a, b) => (b.release_date || '').localeCompare(a.release_date || '');
+async function loadCatalog() {
+  try {
+    const man = await fetchJsonWithRetry('data/manifest.json');
     manifestUpdated = man.updated || null;
-    return Promise.all(man.parts.map((p) => fetch(p).then((r) => r.json())));
-  })
-  .then((chunks) => chunks.flat())
-  .then((data) => {
-    videos = Array.isArray(data) ? data : [];
+    const totalParts = man.parts.length;
+    let done = 0;
+    let facetsBuilt = false;
+    await Promise.all(man.parts.map((p) => fetchJsonWithRetry(p)
+      .then((chunk) => {
+        videos.push(...(Array.isArray(chunk) ? chunk : []));
+        videos.sort(byNew);
+      })
+      .catch(() => { /* one bad part must not blank the whole list */ })
+      .finally(() => {
+        done++;
+        if (videos.length) {
+          if (!facetsBuilt) { buildFacets(); facetsBuilt = true; }
+          applyFilters();
+        } else {
+          countLine.textContent = `片單載入中… ${done}/${totalParts}`;
+        }
+      })));
+    if (!videos.length) throw new Error('empty catalog');
     buildFacets();
     applyFilters();
-  })
-  .catch(() => { grid.innerHTML = '<p class="empty">片單載入失敗，請確認 data/manifest.json 存在。</p>'; });
+  } catch (e) {
+    grid.innerHTML = '<p class="empty">片單載入失敗，請重新整理頁面再試一次。</p>';
+    countLine.textContent = '';
+  }
+}
+loadCatalog();
