@@ -1,9 +1,9 @@
 {
   "backPage": 631,
   "backDone": true,
-  "lastRun": "2026-12-13T23:10:04.505Z",
-  "total": 21074,
-  "withCover": 21074,
-  "withStream": 21066,
+  "lastRun": "2026-12-14T00:14:41.371Z",
+  "total": 21571,
+  "withCover": 21571,
+  "withStream": 21562,
   "note": "2026-12-13: MissAV removed, Jable-only; scripts/sync.mjs disabled (no-op)."
 }

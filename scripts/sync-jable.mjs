@@ -1,8 +1,10 @@
 // AAVV Jable Chinese-subtitle sync.
 // Fetches the Jable 中文字幕 section (https://jable.tv/categories/
-// chinese-subtitle — 21,571 videos at fetch time 2026-12-13, Jing's
-// screenshot 21,575; the count grows, so this is a moving target, not
-// a fixed cap) and merges into the ZH catalog (data/videos.json),
+// chinese-subtitle/ — 21,579 videos / 900 pages on 2026-12-14; the
+// count grows, so this is a moving target, not a fixed cap).
+// Jing 2026-12-14: new ZH videos come ONLY from this category,
+// added once a day at 18:00 Asia/Taipei (ADD_NEW=1 run); hourly
+// runs ADD_NEW=0 refresh streams only. Merges into data/videos.json,
 // newest first. Target: the whole section, ~899 listing pages x 24
 // videos/page. Runs are resumable: data/jable-sync-state.json keeps
 // nextPage, so repeated runs keep going until the section is exhausted,
@@ -128,6 +130,15 @@ function normCode(code) {
   return String(code || '').toUpperCase().replace(/-(CHINESE|ENGLISH)-SUBTITLE$/, '');
 }
 
+// Record identity is the Jable slug, not the code: suffixed slugs
+// (ssis-207gbee) share their base code with nobody, but hunta-461a
+// (上集) and hunta-461b (下集) share code HUNTA-461 and are two
+// different videos. Keying by code would keep only one of them.
+function slugOf(v) {
+  const m = String((v && v.source_url) || '').match(/\/videos\/([^/]+)\//);
+  return m ? m[1] : normCode(v && v.code).toLowerCase();
+}
+
 // An ad video: Jable marks its own ad slots with "[廣告]" in the
 // title (e.g. "[廣告] MDX-082 …"). Titles that merely MENTION 廣告
 // in the plot (社群廣告, 廣告代理商, 廣告女郎) are NOT ads.
@@ -177,21 +188,27 @@ function parseListing(html) {
   // Each card: <a href="https://jable.tv/videos/<slug>/"> with a
   // lazyload <img data-src="…320x180/1.jpg"> and <span class="label">H:MM:SS</span>.
   const out = [];
-  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-z0-9]+-\d+)\/"[^>]*>([\s\S]*?)<\/a>/g;
+  // Slug is NOT always plain code: 541 of 21,579 slugs carry a suffix
+  // (ssis-207gbee, mida-111_isj5sn, start-114v, adn-468-). The old
+  // [a-z0-9]+-\d+ pattern silently dropped 481 of them — the main
+  // reason the catalog was 505 short on 2026-12-14. Match the whole
+  // slug, derive the code from its base (detail page confirms it).
+  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-z0-9][a-z0-9_-]*)\/"[^>]*>([\s\S]*?)<\/a>/g;
   let m;
   while ((m = re.exec(html))) {
     const slug = m[1];
     const inner = m[2];
     const cover = inner.match(/data-src="(https:\/\/[^"]+)"/);
     const dur = inner.match(/<span class="label">(\d+:\d+:\d+)<\/span>/);
-    out.push({ slug, code: slug.toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null });
+    const base = slug.match(/^[a-z0-9]+-\d+/);
+    out.push({ slug, code: (base ? base[0] : slug).toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null });
   }
   // Dedupe: keep the FIRST occurrence per code (the img-box card with
   // cover + duration). The same URL appears again as the title link
   // below the thumbnail, with no image or duration — it must not
   // overwrite the card.
   const byCode = new Map();
-  for (const c of out) if (!byCode.has(c.code)) byCode.set(c.code, c);
+  for (const c of out) if (!byCode.has(c.slug)) byCode.set(c.slug, c);
   return [...byCode.values()];
 }
 
@@ -228,9 +245,15 @@ function parseDetail(html, slug) {
   // Japanese kana, e.g. 柏木ふみか vs title 柏木文香 — prefer the
   // title's Chinese form for our Chinese UI.)
   const kwActress = keywords.length ? keywords[keywords.length - 1] : null;
-  const code = slug.toUpperCase();
+  // Code from og:title's first token ("SSIS-207 …" for slug
+  // ssis-207gbee), not the slug — suffixed slugs are not codes.
+  // Ad titles start "[廣告] MDX-082 …": keep the [廣告] marker in
+  // titleZh so isAd() still catches them.
+  const codeMatch = ogTitle.replace(/^\[廣告\]\s*/, '').match(/^([A-Za-z0-9]+-\d+|[A-Za-z0-9]+)\s/);
+  const slugBase = slug.match(/^[a-z0-9]+-\d+/);
+  const code = (codeMatch ? codeMatch[1] : (slugBase ? slugBase[0] : slug)).toUpperCase();
   // Title: og:title minus "CODE " prefix minus trailing actress name.
-  let titleZh = ogTitle.replace(new RegExp('^' + code + '\\s*', 'i'), '').trim();
+  let titleZh = ogTitle.replace(new RegExp('^(\\[廣告\\]\\s*)?' + code.replace(/[-]/g, '\\-') + '\\s*', 'i'), '$1').trim();
   let actress = null;
   const tail = titleZh.split(/\s+/).pop();
   if (tail && tail !== titleZh) { actress = tail; titleZh = titleZh.slice(0, -tail.length).trim(); }
@@ -279,7 +302,7 @@ function sortVideos(videos) {
 // (a same-code EN record is a different subtitle version).
 // Returns 'added' | 'replaced' | 'refreshed'.
 function mergeRecord(byCode, d) {
-  const key = normCode(d.code);
+  const key = slugOf(d);
   const prev = byCode.get(key);
   if (!prev) { d.watched = false; d.progress_sec = 0; byCode.set(key, d); return 'added'; }
   const wasJable = prev.source === 'jable';
@@ -317,7 +340,7 @@ async function main() {
   if (REMERGE) {
     const journal = loadJson(JOURNAL, []);
     const fresh = loadCatalog();
-    const byCode = new Map(fresh.map((v) => [normCode(v.code), v]));
+    const byCode = new Map(fresh.map((v) => [slugOf(v), v]));
     let added = 0, replaced = 0, refreshed = 0;
     for (const d of journal) {
       if (isAd(d)) continue; // never re-add an ad video (2026-12-13)
@@ -331,9 +354,13 @@ async function main() {
     return;
   }
   const catalog = loadCatalog();
-  const byCode = new Map(catalog.map((v) => [normCode(v.code), v]));
+  const byCode = new Map(catalog.map((v) => [slugOf(v), v]));
   const state = loadJson(STATE, { nextPage: 1, totalPages: 899, lastRun: null, jableCount: 0, replaced: 0 });
-  const totalPages = state.totalPages || 899;
+  // totalPages is a FLOOR, never a cap: the section grows daily
+  // (891 pages when first scanned 2026-12-13, 900 by 2026-12-14).
+  // It is raised from the listing pagination/count on every run
+  // below; a stale totalPages silently hid pages 892..900.
+  let totalPages = state.totalPages || 899;
   // Daily refresh: Jable stream tokens live only ~3h, so a finished
   // cycle must restart from page 1 instead of stalling at nextPage >
   // totalPages (a run with startPage 892..891 would fetch nothing).
@@ -342,11 +369,29 @@ async function main() {
     console.log(`cycle complete (nextPage ${startPage} > totalPages ${totalPages}) — restarting refresh cycle from page 1`);
     startPage = 1;
   }
-  const endPage = Math.min(startPage + PAGES - 1, totalPages);
+  let endPage = Math.min(startPage + PAGES - 1, totalPages);
   console.log(`catalog: ${catalog.length} videos (jable already: ${[...byCode.values()].filter((v) => v.source === 'jable').length}); scanning listing pages ${startPage}..${endPage}`);
 
   const seen = new Set();
   const toDetail = [];
+  // Pending slugs: detail fetches that failed (429 etc.) or overflowed
+  // MAX_DETAIL in an earlier run. The page cursor advances past them,
+  // so without this list they are lost until a full cycle restart —
+  // exactly how 496 videos from pages 503..602 went missing on
+  // 2026-12-13 (chunk 6: 496 failed, recovery rescanned 603..891
+  // only). Retry them first every run; new-code pendings wait for an
+  // ADD_NEW run (daily 18:00), stream-refresh pendings run hourly.
+  const prevPending = Array.isArray(state.pendingSlugs) ? state.pendingSlugs : [];
+  const keptPending = [];
+  for (const c of prevPending) {
+    if (!c || !c.slug || seen.has(c.slug)) continue;
+    const existing = byCode.get(c.slug);
+    if (existing && existing.stream_url && (existing.stream_expires_at || 0) * 1000 > Date.now() + 90 * 60 * 1000) continue;
+    if (!ADD_NEW && !existing) { keptPending.push(c); continue; }
+    seen.add(c.slug);
+    toDetail.push(c);
+  }
+  if (prevPending.length) console.log(`pending slugs from earlier runs: ${prevPending.length} (retrying ${toDetail.length}, holding ${keptPending.length} for ADD_NEW run)`);
   let lastPageCards = -1;
   let emptyStreak = 0; // consecutive double-empty listing pages. A single
   // empty page is usually a transient rate-limit/challenge window (page
@@ -357,6 +402,12 @@ async function main() {
     const url = page === 1 ? `${BASE}${SECTION}/` : `${BASE}${SECTION}/${page}/`;
     let html;
     try { html = await fetchText(url); } catch (e) { console.log(`page ${page} failed: ${e.message}`); continue; }
+    // Grow totalPages from the page's own pagination + video count
+    // (24/page) so new tail pages are never hidden by a stale state.
+    for (const pm of html.matchAll(/chinese-subtitle\/(\d+)\//g)) totalPages = Math.max(totalPages, Number(pm[1]));
+    const cm = html.match(/(\d[\d,]*)\s*部影片/);
+    if (cm) totalPages = Math.max(totalPages, Math.ceil(Number(cm[1].replace(/,/g, '')) / 24));
+    endPage = Math.min(startPage + PAGES - 1, totalPages);
     let cards = parseListing(html);
     lastPageCards = cards.length;
     if (page === startPage || page % 50 === 0) console.log(`page ${page}: ${cards.length} cards`);
@@ -367,7 +418,11 @@ async function main() {
         console.log(`page ${page} retry: ${retry.length} cards`);
         if (retry.length === 0) {
           emptyStreak++;
-          if (emptyStreak >= 5) { state.totalPages = page - emptyStreak; break; }
+          // Never SHRINK totalPages on empty pages: a rate-limit
+          // window mid-catalog once set done=true at page 702 and
+          // hid the rest. Just stop this run; cursor stays put via
+          // endPage recompute below only if we truly hit the tail.
+          if (emptyStreak >= 5) { endPage = page - emptyStreak; break; }
           continue;
         }
         cards = retry;
@@ -375,9 +430,9 @@ async function main() {
     }
     emptyStreak = 0;
     for (const c of cards) {
-      if (seen.has(c.code)) continue;
-      seen.add(c.code);
-      const existing = byCode.get(normCode(c.code));
+      if (seen.has(c.slug)) continue;
+      seen.add(c.slug);
+      const existing = byCode.get(c.slug);
       if (!ADD_NEW && !existing) continue; // hourly stream-refresh run: no new videos
       if (FORCE) { toDetail.push(c); continue; }
       if (!existing || existing.source !== 'jable') toDetail.push(c);
@@ -404,6 +459,8 @@ async function main() {
   const fetched = []; // parsed Jable records; merged only at the end,
   // onto a freshly reloaded catalog (see below).
   const queue = toDetail.slice(0, MAX_DETAIL);
+  const overflow = toDetail.slice(MAX_DETAIL); // kept pending, not dropped
+  const failedCards = [];
   async function worker() {
     while (queue.length) {
       const card = queue.shift();
@@ -424,6 +481,7 @@ async function main() {
         done++;
       } catch (e) {
         failed++;
+        failedCards.push(card);
         console.log(`detail ${card.slug} failed: ${e.message}`);
       }
       if (done % 200 === 0) console.log(`details done: ${done}, failed: ${failed}, fetched: ${fetched.length}`);
@@ -436,15 +494,15 @@ async function main() {
   // a later REMERGE can restore Jable records wiped by a concurrent
   // writer (verify-zh.mjs writes its start-of-run snapshot at the end).
   const journal = loadJson(JOURNAL, []);
-  const jByCode = new Map(journal.map((v) => [normCode(v.code), v]));
-  for (const d of fetched) jByCode.set(normCode(d.code), d);
+  const jByCode = new Map(journal.map((v) => [slugOf(v), v]));
+  for (const d of fetched) jByCode.set(slugOf(d), d);
   writeFileSync(JOURNAL, JSON.stringify([...jByCode.values()]) + '\n', 'utf8');
 
   // Merge onto a FRESHLY reloaded catalog: another worker (verify-zh)
   // may have rewritten videos.json while this run was fetching, and
   // writing the stale in-memory catalog would wipe its changes.
   const fresh = loadCatalog();
-  const freshBy = new Map(fresh.map((v) => [normCode(v.code), v]));
+  const freshBy = new Map(fresh.map((v) => [slugOf(v), v]));
   let added = 0, replaced = 0, refreshed = 0;
   for (const d of fetched) {
     if (isAd(d)) continue; // belt and braces (worker already skips)
@@ -459,10 +517,15 @@ async function main() {
   // the 3-hourly workflow) must NOT move the back-catalog cursor —
   // they only refresh streams on the named pages.
   const explicitStart = START_PAGE > 0;
+  const pendingByCode = new Map();
+  for (const c of [...keptPending, ...overflow, ...failedCards]) {
+    if (c && c.slug) pendingByCode.set(c.slug, c);
+  }
   const newState = {
     nextPage: explicitStart ? (state.nextPage || 1) : endPage + 1,
-    totalPages: state.totalPages || 899,
-    done: explicitStart ? false : endPage >= (state.totalPages || 899),
+    totalPages,
+    pendingSlugs: [...pendingByCode.values()],
+    done: explicitStart ? false : endPage >= totalPages,
     lastRun: new Date().toISOString(),
     total: videos.length,
     jableCount,
