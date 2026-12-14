@@ -277,6 +277,23 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
 .meta dd.release-row .single-refresh-btn { margin-left: auto; background: var(--accent); color: #fff; padding: 6px 12px; font-size: 13px; }
 .single-refresh-note { color: var(--dim); font-size: 13px; }
 
+/* Comments from the Jable detail page (Jing, 2026-12-14): other
+   people's comments under each video, original text as posted. */
+.comments { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 14px; }
+.comments h3 { font-size: 15px; font-weight: 500; margin: 0 0 12px; color: #fff; }
+.comment-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.comment-item:last-child { border-bottom: 0; }
+.comment-avatar { width: 35px; height: 35px; border-radius: 50%; flex: none; object-fit: cover; background: rgba(255,255,255,.08); }
+.comment-body { min-width: 0; }
+.comment-head { font-size: 13px; margin-bottom: 3px; }
+.comment-author { color: #fff; }
+.comment-time { color: rgba(255,255,255,.45); margin-left: 8px; font-size: 12px; }
+.comment-text { font-size: 14px; line-height: 1.55; color: rgba(255,255,255,.88); white-space: pre-wrap; word-break: break-word; margin: 0; }
+.comments-note { font-size: 13px; color: var(--dim); margin: 0; }
+.comments-note button { color: var(--gold); background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.comments-more { margin-top: 12px; background: rgba(255,255,255,.1); color: #fff; width: 100%; }
+.comments-more[hidden] { display: none; }
+
 /* Back/forward swipe hint: small toast above the bottom page bar,
    shown only when a left swipe has no next remembered action. */
 .nav-toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 70; background: rgba(0,0,0,.8); color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 13px; white-space: nowrap; pointer-events: none; }

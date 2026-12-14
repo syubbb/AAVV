@@ -601,6 +601,7 @@ function openVideo(code, opts = {}) {
   setSeekUI(0);
   timeLabel.textContent = '0:00:00 / 0:00:00';
   showControls(); // controls start visible when a video opens
+  loadComments(v); // other people's comments from the Jable page, under the details
   loadStream(v);
 }
 
@@ -958,30 +959,182 @@ function streamExpiryOf(url) {
   const m = String(url).match(/\/hls\/[^/]+\/(\d{9,})\//);
   return m ? Number(m[1]) : null;
 }
+function jableDetailUrl(v) {
+  return v.source_url && v.source_url.includes('jable.tv')
+    ? v.source_url
+    : `https://jable.tv/videos/${detailSlug(v).replace(/-(chinese|english)-subtitle$/, '')}/`;
+}
+// Fetch a Jable page through the CORS proxy (see above). cors.eu.org
+// occasionally returns a Cloudflare 403 challenge page instead of the
+// page (seen 2026-12-14); a retry usually lands on a clean egress, so
+// try up to 3 times. Returns the HTML, or null.
+const proxyInFlight = new Map(); // url -> Promise, so opening a video
+// (comments + stream refresh both want the detail page) fetches it once.
+const proxyCache = new Map(); // url -> { html, at }, 2 minutes: the two
+// fetches are seconds apart, and a stream token minted <2 min ago is
+// still fresh (~3h life).
+function fetchJableViaProxy(url) {
+  const hit = proxyCache.get(url);
+  if (hit && Date.now() - hit.at < 120000) return Promise.resolve(hit.html);
+  if (proxyInFlight.has(url)) return proxyInFlight.get(url);
+  const p = (async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetchWithTimeout('https://cors.eu.org/' + encodeURIComponent(url), 20000);
+        if (!r.ok) continue;
+        const html = await r.text();
+        if (html && html.length > 500) { proxyCache.set(url, { html, at: Date.now() }); return html; }
+      } catch (e) { /* retry */ }
+    }
+    return null;
+  })();
+  proxyInFlight.set(url, p);
+  p.finally(() => proxyInFlight.delete(url));
+  return p;
+}
+// ---------- Comments from the Jable detail page (Jing, 2026-12-14) ----------
+// Every Jable video page carries other people's comments under it
+// (server-rendered, no login needed to READ them — verified live
+// 2026-12-14: EBWH-391 留言 (5), MUDR-353 留言 (7)). The first page
+// (5 comments) is in the detail HTML itself; older pages come from
+// the KVS async block endpoint on the same URL:
+//   ?mode=async&function=get_block&block_id=video_comments_video_comments
+//   &sort_by=&from=<page>&ipp=5
+// (ipp is capped at 5 by Jable, so 「載入更多留言」 walks from=2,3,…).
+// Fetched through the same CORS proxy as the per-video stream
+// refresh. Comments are shown verbatim (author, relative time,
+// original text) — never invented; a failed fetch says so and offers
+// a retry, and a video with no comments says 還沒有留言.
+const commentsCache = new Map(); // code -> { total, items, nextFrom, error }
+let commentsLoadingFor = null;
+function parseCommentsHtml(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const list = doc.querySelector('.comment-list');
+  if (!list) return null;
+  const head = list.querySelector('h6');
+  const totalM = head ? head.textContent.match(/\((\d+)\)/) : null;
+  const items = [...list.querySelectorAll('.item[data-comment-id]')].map((item) => {
+    const authorEl = item.querySelector('.title a');
+    const timeEl = item.querySelector('.title .inactive-color');
+    const textEl = item.querySelector('.comment-text .original-text') || item.querySelector('.comment-text');
+    let text = '';
+    if (textEl) {
+      // Keep line breaks and emoji (:love: etc. live in img alt).
+      const frag = textEl.innerHTML
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<img[^>]*\balt="([^"]*)"[^>]*>/gi, '$1');
+      const tmp = doc.createElement('div');
+      tmp.innerHTML = frag;
+      text = tmp.textContent.trim();
+    }
+    const avatarEl = item.querySelector('img.avatar');
+    return {
+      id: item.getAttribute('data-comment-id'),
+      author: authorEl ? authorEl.textContent.trim() : '',
+      time: timeEl ? timeEl.textContent.trim() : '',
+      text,
+      avatar: avatarEl ? avatarEl.getAttribute('src') : '',
+    };
+  }).filter((c) => c.text || c.author);
+  const moreEl = list.querySelector('.load-more a[data-parameters]');
+  const fromM = moreEl ? moreEl.getAttribute('data-parameters').match(/from:(\d+)/) : null;
+  return { total: totalM ? Number(totalM[1]) : items.length, items, nextFrom: fromM ? Number(fromM[1]) : null };
+}
+function renderComments(v) {
+  const box = $('pComments'), title = $('commentsTitle'), listEl = $('commentsList'), moreBtn = $('commentsMore');
+  if (!box) return;
+  if (!isJable(v)) { box.hidden = true; return; }
+  box.hidden = false;
+  const entry = commentsCache.get(v.code);
+  title.textContent = entry && entry.total != null && !entry.error ? `留言 (${entry.total})` : '留言';
+  if (!entry) {
+    listEl.innerHTML = '<p class="comments-note">載入留言中…</p>';
+    moreBtn.hidden = true;
+    return;
+  }
+  if (entry.error) {
+    listEl.innerHTML = '<p class="comments-note">留言載入失敗。<button id="commentsRetry" type="button">重試</button></p>';
+    const retry = $('commentsRetry');
+    if (retry) retry.addEventListener('click', () => loadComments(v, true));
+    moreBtn.hidden = true;
+    return;
+  }
+  if (!entry.items.length) {
+    listEl.innerHTML = '<p class="comments-note">還沒有留言。</p>';
+    moreBtn.hidden = true;
+    return;
+  }
+  listEl.innerHTML = entry.items.map((c) => `<div class="comment-item">`
+    + (c.avatar ? `<img class="comment-avatar" src="${esc(c.avatar)}" alt="" loading="lazy">` : '')
+    + `<div class="comment-body"><div class="comment-head"><span class="comment-author">${esc(c.author)}</span>`
+    + (c.time ? `<span class="comment-time">${esc(c.time)}</span>` : '')
+    + `</div><p class="comment-text">${esc(c.text)}</p></div></div>`).join('');
+  if (entry.nextFrom) {
+    moreBtn.hidden = false;
+    moreBtn.disabled = false;
+    moreBtn.textContent = entry.total > entry.items.length
+      ? `載入更多留言（已顯示 ${entry.items.length}／共 ${entry.total}）`
+      : '載入更多留言';
+  } else moreBtn.hidden = true;
+}
+async function loadComments(v, force = false) {
+  if (!isJable(v)) { renderComments(v); return; }
+  renderComments(v); // cached, or 載入留言中…
+  if (commentsCache.has(v.code) && !commentsCache.get(v.code).error && !force) return;
+  if (commentsLoadingFor === v.code) return;
+  commentsLoadingFor = v.code;
+  const html = await fetchJableViaProxy(jableDetailUrl(v));
+  commentsLoadingFor = null;
+  const parsed = html ? parseCommentsHtml(html) : null;
+  if (parsed) commentsCache.set(v.code, parsed);
+  else if (!commentsCache.has(v.code) || commentsCache.get(v.code).error) {
+    commentsCache.set(v.code, { total: null, items: [], nextFrom: null, error: true });
+  }
+  if (current === v) renderComments(v);
+}
+async function loadMoreComments() {
+  const v = current;
+  if (!v) return;
+  const entry = commentsCache.get(v.code);
+  if (!entry || !entry.nextFrom) return;
+  const moreBtn = $('commentsMore');
+  moreBtn.disabled = true;
+  moreBtn.textContent = '載入中…';
+  const base = jableDetailUrl(v);
+  const url = `${base}${base.includes('?') ? '&' : '?'}mode=async&function=get_block&block_id=video_comments_video_comments&sort_by=&from=${entry.nextFrom}&ipp=5`;
+  const html = await fetchJableViaProxy(url);
+  const parsed = html ? parseCommentsHtml(html) : null;
+  if (parsed) {
+    const seen = new Set(entry.items.map((c) => c.id));
+    entry.items.push(...parsed.items.filter((c) => !seen.has(c.id)));
+    entry.nextFrom = parsed.nextFrom;
+    if (parsed.total != null) entry.total = parsed.total;
+    if (current === v) renderComments(v);
+  } else if (current === v) {
+    moreBtn.disabled = false;
+    moreBtn.textContent = '載入失敗，再按一次重試';
+  }
+}
+$('commentsMore').addEventListener('click', loadMoreComments);
 // Mint a FRESH token for this one video via a CORS proxy (see above).
 // Returns true and updates the in-memory record on success.
 async function refreshSingleViaProxy(v) {
-  const target = v.source_url && v.source_url.includes('jable.tv')
-    ? v.source_url
-    : `https://jable.tv/videos/${detailSlug(v).replace(/-(chinese|english)-subtitle$/, '')}/`;
-  // cors.eu.org occasionally returns a Cloudflare 403 challenge page
-  // instead of the detail page (seen 2026-12-14); a retry usually
-  // lands on a clean egress, so try up to 3 times.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const r = await fetchWithTimeout('https://cors.eu.org/' + encodeURIComponent(target), 20000);
-      if (!r.ok) continue;
-      const html = await r.text();
-      const url = extractJableStream(html);
-      if (!url) continue;
-      const exp = streamExpiryOf(url);
-      if (exp && exp * 1000 < Date.now() + 60 * 1000) continue;
-      v.stream_url = url;
-      v.stream_expires_at = exp;
-      return true;
-    } catch (e) { /* retry */ }
+  const html = await fetchJableViaProxy(jableDetailUrl(v));
+  if (!html) return false;
+  // The same detail page carries the comments — cache them too, so
+  // the comments section does not need a second proxied fetch.
+  const parsed = parseCommentsHtml(html);
+  if (parsed && (!commentsCache.has(v.code) || commentsCache.get(v.code).error)) {
+    commentsCache.set(v.code, parsed);
+    if (current === v) renderComments(v);
   }
-  return false;
+  const url = extractJableStream(html);
+  if (!url) return false;
+  const exp = streamExpiryOf(url);
+  if (exp && exp * 1000 < Date.now() + 60 * 1000) return false;
+  v.stream_url = url;
+  v.stream_expires_at = exp;
+  return true;
 }
 async function refreshVideoRecord(v, key, manParts) {
   // Returns true if the live published record carries a newer, live

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214f">
+<link rel="stylesheet" href="style.css?v=20261214g">
 </head>
 <body>
 <header class="topbar">
@@ -188,11 +188,16 @@
         <button id="watchedBtn" class="btn" type="button">標記為已看</button>
         <a id="sourceLink" href="#" target="_blank" rel="noopener">MissAV 原始頁面</a>
       </div>
+      <div id="pComments" class="comments">
+        <h3 id="commentsTitle">留言</h3>
+        <div id="commentsList"></div>
+        <button id="commentsMore" class="btn comments-more" type="button" hidden>載入更多留言</button>
+      </div>
     </div>
   </div>
 </div>
 
-<script src="app.js?v=20261214k"></script>
+<script src="app.js?v=20261214l"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>
