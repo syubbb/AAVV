@@ -24,12 +24,16 @@ const LS_SECTION = 'aavv-section-v1';
 const LS_SAVED = 'aavv-saved-v1';
 const LS_SAVED_EN = 'aavv-saved-en-v1';
 const PAGE_SIZE = 24;
-// Sliding window (Jing, 2026-12-14): at most 100 pages of cards stay
-// loaded in the DOM. Loading page 151 unloads page 51, so the list
-// shows pages 52-151 — accumulating hundreds of pages froze the page.
-// Earlier pages come back only by jumping to them (pager / jump box),
-// which re-renders a fresh window ending at the target page.
-const MAX_LOADED_PAGES = 100;
+// Sliding window (Jing, 2026-12-14): at most 10 pages of cards stay
+// loaded in the DOM (was 100 — a jump loaded thousands of cards at
+// once and the phone froze / previews died). A jump first expands
+// 10 pages forward from the target (jump 500 -> pages 500-509),
+// appended one page at a time so nothing freezes; scrolling near the
+// bottom then auto-expands one page at a time, unloading the earliest
+// page once the window would exceed 10 (at page 150 pages 141-150
+// stay loaded; expanding to 151 drops 141, leaving 142-151).
+// Earlier pages come back only by jumping to them (pager / jump box).
+const MAX_LOADED_PAGES = 10;
 
 // Section: 'zh' (default) or 'en' (無碼區). Persisted; the site always opens
 // on the Chinese section unless the user last chose 無碼區.
@@ -45,6 +49,8 @@ const manifestUpdatedBy = { zh: null, en: null };
 let videos = [];
 let filtered = [];
 let shown = 0; // end index (exclusive) of the loaded window in `filtered`
+let viewPage = 1; // page at the top of the viewport — the pager follows
+// the scroll position, not the last jump target (Jing, 2026-12-14)
 let winStart = 0; // start index of the loaded window; grid holds filtered[winStart..shown]
 let current = null;
 let hls = null;
@@ -260,15 +266,19 @@ function cardHTML(v) {
   </button>`;
 }
 
+function loadedStartPage() { return Math.floor(winStart / PAGE_SIZE) + 1; }
+function loadedEndPage() { return shown ? Math.ceil(shown / PAGE_SIZE) : 0; }
 function updateListChrome() {
   emptyState.hidden = filtered.length > 0;
-  moreBtn.textContent = `載入更多（已顯示 ${shown} / ${filtered.length}）`;
+  // Only the loaded window counts — after a jump to page 500 this used
+  // to read 已顯示 12000, which is exactly the overload Jing reported.
+  moreBtn.textContent = `載入更多（已載入第 ${loadedStartPage()}–${loadedEndPage()} 頁）`;
   moreBtn.style.display = shown < filtered.length ? '' : 'none';
   renderPager();
 }
 // Unload the earliest pages once more than MAX_LOADED_PAGES are loaded
-// (Jing, 2026-12-14: at page 150 only pages 51-150 stay loaded; loading
-// page 151 drops page 51, leaving 52-151). Removal is page-aligned.
+// (Jing, 2026-12-14: at page 150 only pages 141-150 stay loaded;
+// expanding to 151 drops page 141, leaving 142-151). Removal is page-aligned.
 // A preview on an unloaded card is detached first so it keeps playing
 // (muted) and re-attaches when its page is jumped back to; previews on
 // cards that stay are never touched. Scroll is compensated by the
@@ -295,52 +305,47 @@ function trimWindowFront() {
     if (delta) window.scrollBy(0, -delta);
   }
 }
-// Render a fresh window ENDING at page p: pages max(1, p-99)..p, at
-// most 100 pages. This is how a jump to a far page (forward hundreds
-// of pages, or back before the loaded window) works without ever
-// building hundreds of pages of DOM on the way there.
-// Cards are inserted in small chunks with a frame between chunks:
-// building 2,400 cards in one innerHTML froze iPhone Safari for
-// seconds — every button looked dead (Jing, 2026-12-14). Chunked,
-// the pager and buttons stay responsive while the window fills in.
-// A newer goto/filter bumps renderToken and cancels the fill.
 let renderToken = 0;
+let jumpFilling = false;
 function nextFrame() {
   return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 }
-async function renderWindowEndingAt(p, token, onReady) {
-  const end = Math.min(p * PAGE_SIZE, filtered.length);
-  const start = (Math.max(1, p - MAX_LOADED_PAGES + 1) - 1) * PAGE_SIZE;
+// Jump: first expand 10 pages forward from the target page (Jing,
+// 2026-12-14: 跳轉過去後會先幫你展開10頁 — jump 500 loads 500-509).
+// The target page renders at once; the other 9 pages append ONE PAGE
+// AT A TIME, a frame apart — never thousands of cards in one go, so
+// buttons stay responsive and cover previews work while it fills.
+// A newer jump/filter bumps renderToken and cancels the fill.
+// Scrolling near the bottom afterwards auto-expands one page at a
+// time inside the same 10-page window (see maybeAutoExpand).
+async function renderJumpWindow(p) {
+  const token = ++renderToken;
   detachPreviews();
+  const start = (p - 1) * PAGE_SIZE;
+  const end = Math.min((p + MAX_LOADED_PAGES - 1) * PAGE_SIZE, filtered.length);
   grid.innerHTML = '';
   winStart = start;
-  shown = end;
-  updateListChrome();
-  // Render the target page's chunk FIRST so the page asked for is on
-  // screen at once, then prepend the earlier window pages chunk by
-  // chunk (scroll-compensated, so the view never jumps). Waiting for
-  // all 100 pages before showing anything looked like a freeze.
-  const CHUNK = PAGE_SIZE * 4;
-  let filledFrom = Math.max(start, end - CHUNK);
-  grid.insertAdjacentHTML('beforeend', filtered.slice(filledFrom, end).map(cardHTML).join(''));
-  if (onReady) onReady(filledFrom);
-  while (filledFrom > start) {
-    await nextFrame();
-    if (token !== renderToken) return false;
-    const nextFrom = Math.max(start, filledFrom - CHUNK);
-    const anchor = grid.firstChild;
-    const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
-    grid.insertAdjacentHTML('afterbegin', filtered.slice(nextFrom, filledFrom).map(cardHTML).join(''));
-    filledFrom = nextFrom;
-    if (anchor && anchorTop != null) {
-      const delta = anchor.getBoundingClientRect().top - anchorTop;
-      if (delta) window.scrollBy(0, delta);
-    }
-  }
-  if (token !== renderToken) return false;
+  shown = start;
+  viewPage = p;
+  jumpFilling = true;
+  // Target page first, immediately.
+  const first = filtered.slice(shown, Math.min(shown + PAGE_SIZE, end));
+  grid.insertAdjacentHTML('beforeend', first.map(cardHTML).join(''));
+  shown += first.length;
   reattachPreviews();
   updateListChrome();
-  return true;
+  while (shown < end) {
+    await nextFrame();
+    if (token !== renderToken) { jumpFilling = false; return; }
+    const slice = filtered.slice(shown, Math.min(shown + PAGE_SIZE, end));
+    grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
+    shown += slice.length;
+    updateListChrome();
+  }
+  jumpFilling = false;
+  if (token !== renderToken) return;
+  reattachPreviews();
+  updateListChrome();
 }
 function renderGrid(reset) {
   // A reset re-renders the whole list (filter / search / section change,
@@ -354,11 +359,11 @@ function renderGrid(reset) {
   // shard arrival was the old bug: tap a cover while the catalog was
   // still loading and the preview died a second later when the next
   // shard landed.
-  if (reset) { renderToken++; detachPreviews(); grid.innerHTML = ''; winStart = 0; shown = 0; }
+  if (reset) { renderToken++; jumpFilling = false; detachPreviews(); grid.innerHTML = ''; winStart = 0; shown = 0; viewPage = 1; }
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
   shown += slice.length;
-  trimWindowFront(); // sliding window: never keep >100 pages loaded
+  trimWindowFront(); // sliding window: never keep >10 pages loaded
   if (reset) {
     reattachPreviews();
   }
@@ -366,17 +371,18 @@ function renderGrid(reset) {
 }
 
 // ---------- Fixed bottom pagination ----------
-// The bar itself is position:fixed in CSS (always visible while scrolling);
-// "Load More" stays in the list and scrolls away. Load More and paging
-// agree on what "page N" means (videos (N-1)*24 .. N*24-1), but only a
-// sliding window of at most MAX_LOADED_PAGES pages stays in the DOM:
-// at page 150 pages 51-150 are loaded, loading 151 unloads 51
-// (52-151). Earlier pages return only by jumping to them.
+// The bar itself is position:fixed in CSS (always visible while scrolling).
+// Paging agrees on what "page N" means (videos (N-1)*24 .. N*24-1), but
+// only a sliding window of at most MAX_LOADED_PAGES (10) pages stays in
+// the DOM: a jump expands 10 pages forward from the target, scrolling near the bottom
+// auto-expands one page at a time, and expanding past 10 pages unloads
+// the earliest (141-150, expand -> 142-151). The pager shows the page
+// at the top of the viewport and follows scrolling (viewPage).
 const prevPageBtn = $('prevPageBtn'), nextPageBtn = $('nextPageBtn'),
   pageNums = $('pageNums'), pageInfo = $('pageInfo'),
   jumpPageInput = $('jumpPageInput'), jumpPageBtn = $('jumpPageBtn');
 function totalPages() { return filtered.length ? Math.ceil(filtered.length / PAGE_SIZE) : 0; }
-function currentPage() { return filtered.length ? Math.max(1, Math.ceil(shown / PAGE_SIZE)) : 0; }
+function currentPage() { return filtered.length ? Math.min(viewPage, totalPages()) : 0; }
 function pageWindow(total, cur) {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   // Narrow phones: only 3 consecutive pages around the current one
@@ -417,80 +423,86 @@ window.addEventListener('resize', () => {
     fitCountLine(); // count line must stay on one line after any resize
   }, 200);
 });
-async function gotoPage(p) {
-  const total = totalPages();
-  if (!total) return;
-  p = Math.min(total, Math.max(1, p));
-  const target = Math.min(p * PAGE_SIZE, filtered.length);
-  const cur = currentPage();
-  const token = ++renderToken; // cancels any window fill still running
-  // If a chunked fill was cancelled mid-way the DOM holds fewer cards
-  // than the window counts say: rebuild the window ending at p rather
-  // than appending onto a partial grid.
-  const domMismatch = grid.children.length !== shown - winStart;
-  // Sliding window (at most MAX_LOADED_PAGES pages in the DOM):
-  // - Forward a little (next page / Load More territory): append the
-  //   missing pages one by one; trimWindowFront unloads the earliest
-  //   page each time the window would exceed 100 pages (150 -> 51-150,
-  //   load 151 -> 52-151). Cards already on screen — and any preview
-  //   playing in them — are not touched.
-  // - Forward far (jump hundreds of pages): render a fresh window
-  //   ending at the target directly; never build the pages in between.
-  // - Back within the loaded window: drop the cards past the target
-  //   page from the end (previews detached first, keep playing).
-  // - Back before the loaded window (jump back to an unloaded page):
-  //   render a fresh window ending at the target, reloading it.
-  let scrolledToTarget = false;
-  if (domMismatch || (p > cur && p - cur > MAX_LOADED_PAGES) || (p < cur && target <= winStart)) {
-    const done = renderWindowEndingAt(p, token, (filledFrom) => {
-      // Target page chunk is in: show it immediately, earlier pages
-      // prepend behind with scroll compensation.
-      const anchor = grid.children[(p - 1) * PAGE_SIZE - filledFrom];
-      if (anchor) {
-        const top = anchor.getBoundingClientRect().top + window.scrollY - 76;
-        window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
-        scrolledToTarget = true;
-      }
-    });
-    renderPager(); // page number reacts at once, fill continues behind
-    if (!(await done) || token !== renderToken) return;
-  } else if (p > cur) {
-    // Append missing pages in chunks too — appending up to 100 pages
-    // in one synchronous loop froze the phone the same way.
-    let added = 0;
-    while (shown < target) {
-      if (token !== renderToken) return;
-      renderGrid(false);
-      if (++added % 4 === 0 && shown < target) await nextFrame();
-    }
-    // A preview detached by an earlier unload re-attaches here when
-    // its card comes back into the list.
-    reattachPreviews();
-  } else if (p < cur) {
-    detachPreviews();
-    while (grid.children.length > target - winStart) grid.removeChild(grid.lastChild);
-    shown = target;
-    reattachPreviews();
-    updateListChrome();
-  }
-  if (token !== renderToken) return;
-  renderPager();
-  // Jump to the first card of the target page, NOT the very top: in the
-  // loaded window, page N's first card is child (N-1)*24 - winStart.
-  // Scroll it to just below the sticky header so the page you asked
-  // for is actually what you see. Instant, never smooth: a smooth
-  // scroll over a 100-page window travels ~220,000px and Safari
-  // ignores taps for the whole ride — buttons looked dead.
-  const anchor = scrolledToTarget ? null : grid.children[(p - 1) * PAGE_SIZE - winStart];
-  if (scrolledToTarget) {
-    // Already showing the target page; prepend compensation kept it put.
-  } else if (anchor) {
+function scrollToPageTop(p) {
+  const anchor = grid.children[(p - 1) * PAGE_SIZE - winStart];
+  if (anchor) {
     const top = anchor.getBoundingClientRect().top + window.scrollY - 76;
     window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
   } else {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
+  viewPage = p;
+  renderPager();
 }
+function gotoPage(p) {
+  const total = totalPages();
+  if (!total) return;
+  p = Math.min(total, Math.max(1, p));
+  const domMismatch = grid.children.length !== shown - winStart;
+  if (!domMismatch && p >= loadedStartPage() && p <= loadedEndPage()) {
+    // Already loaded: just scroll to it, cards/previews untouched.
+    scrollToPageTop(p);
+    return;
+  }
+  if (!domMismatch && p === loadedEndPage() + 1 && shown < filtered.length) {
+    // Next page: append exactly one page (24 cards), trim to the
+    // 10-page window, then show it.
+    renderGrid(false);
+    reattachPreviews();
+    scrollToPageTop(p);
+    return;
+  }
+  // Far jump (or back before the window): expand 10 pages forward
+  // from the target, one page at a time (500 -> 500-509).
+  renderJumpWindow(p);
+  scrollToPageTop(p);
+  scheduleWarm();
+}
+// Auto-expand (Jing, 2026-12-14): scrolling near the bottom loads the
+// next page by itself — no tapping 載入更多. One page at a time, and
+// trimWindowFront keeps at most 10 pages loaded. The button stays as
+// a fallback. Never expands while the player is open.
+let autoExpandQueued = false;
+function maybeAutoExpand() {
+  if (autoExpandQueued || jumpFilling || !overlay.hidden) return;
+  if (!filtered.length || shown >= filtered.length) return;
+  const nearBottom = window.scrollY + window.innerHeight
+    > document.documentElement.scrollHeight - 900;
+  if (!nearBottom) return;
+  autoExpandQueued = true;
+  requestAnimationFrame(() => {
+    autoExpandQueued = false;
+    if (!overlay.hidden || shown >= filtered.length) return;
+    if (grid.children.length !== shown - winStart) return;
+    renderGrid(false); // exactly one page
+    reattachPreviews();
+    updateViewPageFromScroll();
+  });
+}
+// The pager follows the scroll position (Jing, 2026-12-14): whichever
+// page is at the top of the viewport is the page shown at the bottom —
+// scrolling through auto-expanded pages updates it, it never stays
+// stuck on the jump target.
+let viewPageQueued = false;
+function updateViewPageFromScroll() {
+  if (viewPageQueued || !overlay.hidden || !grid.children.length) return;
+  viewPageQueued = true;
+  requestAnimationFrame(() => {
+    viewPageQueued = false;
+    if (!overlay.hidden || !grid.children.length) return;
+    // First card whose bottom is below the sticky header (~76px).
+    const kids = grid.children;
+    let lo = 0, hi = kids.length - 1, idx = kids.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (kids[mid].getBoundingClientRect().bottom > 90) { idx = mid; hi = mid - 1; }
+      else lo = mid + 1;
+    }
+    const p = Math.floor((winStart + idx) / PAGE_SIZE) + 1;
+    if (p !== viewPage) { viewPage = p; renderPager(); }
+  });
+}
+window.addEventListener('scroll', () => { updateViewPageFromScroll(); maybeAutoExpand(); }, { passive: true });
 function doJumpPage() {
   const n = parseInt(jumpPageInput.value, 10);
   if (!isNaN(n)) gotoPage(n);
@@ -1898,9 +1910,18 @@ async function resolvePreviewStream(v) {
   if (isJable(v)) {
     if (v.stream_url && !streamExpired(v)) return v.stream_url;
     if (await refreshVideoRecord(v, section)) return v.stream_url;
+    // Mint a fresh token via the CORS proxy, exactly like the
+    // per-video 更新串流 button. Without this, tapping a cover on an
+    // old page (e.g. after jumping to page 500, where every stored
+    // token is long expired) silently did nothing (Jing, 2026-12-14).
+    if (await refreshSingleViaProxy(v)) return v.stream_url;
+    // The proxy egress is intermittently Cloudflare-403'd by Jable
+    // (fails one minute, works the next): one delayed retry.
+    await new Promise((r) => setTimeout(r, 2500));
+    if (await refreshSingleViaProxy(v)) return v.stream_url;
     const fb = await missavStreamFor(v);
     if (fb) return fb;
-    return v.stream_url || null;
+    return null; // never hand back a known-dead URL
   }
   if (v.stream_url) {
     try {
@@ -2138,7 +2159,10 @@ async function startPreview(code, shown) {
   // for verification — the playlist fetch usually finished during the
   // pointerdown prefetch, and a dead stored URL is caught by the error
   // handler / the background check below, which re-attaches a live one.
-  if (v.stream_url) attachPreview(v.stream_url);
+  if (v.stream_url && !streamExpired(v)) attachPreview(v.stream_url);
+  // Expired token: do not attach the dead URL (it errors and the
+  // preview silently closes); the poster shows while the background
+  // resolution below mints a fresh token and attaches that.
   // Background verification (reuses the prefetched promise when the tap
   // already started it): only re-attach if the stored stream turned out
   // dead AND nothing is playing yet — never interrupt a playing preview.
@@ -2205,9 +2229,8 @@ const MAX_WARM = 2;
 let warmTimer = null;
 function warmVisiblePreviews() {
   if (!overlay.hidden || document.visibilityState !== 'visible') return;
-  // Only scan cards near the viewport: with a 100-page window loaded
-  // (2,400 cards) measuring every card on each scroll stop froze the
-  // phone. Estimate the first near-viewport index from row height.
+  // Only scan cards near the viewport. Estimate the first
+  // near-viewport index from row height.
   const kids = grid.children;
   let from = 0;
   if (kids.length > 60 && kids[0].offsetHeight) {
@@ -2229,6 +2252,11 @@ function warmVisiblePreviews() {
   for (const card of visible) {
     if (warming >= MAX_WARM) break;
     if (previews.has(card.dataset.code)) continue;
+    // Never warm an expired-token card: resolving it needs a proxied
+    // detail fetch, and doing that for every card scrolled past would
+    // rate-limit the proxy. A real tap resolves it (see below).
+    const cv = videos.find((x) => x.code === card.dataset.code);
+    if (cv && isJable(cv) && (!cv.stream_url || streamExpired(cv))) continue;
     if (warmPreview(card.dataset.code)) warming++;
   }
 }
@@ -2525,10 +2553,9 @@ bulkStopBtn.addEventListener('click', () => {
   else bulkPanel.hidden = true;
 });
 moreBtn.addEventListener('click', () => {
-  // Mid-fill (chunked window still building): go through gotoPage so
-  // the partial grid is rebuilt instead of appended onto.
-  if (grid.children.length !== shown - winStart) gotoPage(currentPage() + 1);
-  else renderGrid(false);
+  // Fallback only — scrolling near the bottom auto-expands. One page.
+  if (grid.children.length !== shown - winStart) gotoPage(loadedEndPage() + 1);
+  else { renderGrid(false); reattachPreviews(); }
 });
 
 // ---------- Catalog loading: progressive, fault-tolerant ----------
