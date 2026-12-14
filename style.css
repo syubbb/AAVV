@@ -147,7 +147,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding-top: 8px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-.card { background: var(--surface); border-radius: var(--radius); overflow: hidden; cursor: pointer; border: 0; text-align: left; padding: 0; color: inherit; font: inherit; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.card { background: var(--surface); border-radius: var(--radius); overflow: hidden; cursor: pointer; border: 0; text-align: left; padding: 0; color: inherit; font: inherit; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; content-visibility: auto; contain-intrinsic-size: auto 230px; }
 .card img { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .thumb { position: relative; aspect-ratio: 16 / 9; background: var(--surface-alt); touch-action: pan-y; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }

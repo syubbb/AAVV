@@ -241,7 +241,7 @@ function cardHTML(v) {
   const watched = watchedSet.has(v.code);
   const code = displayCode(v);
   const cover = v.cover_url
-    ? `<img loading="lazy" draggable="false" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="if(this.parentElement)this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
+    ? `<img loading="lazy" decoding="async" draggable="false" src="${esc(v.cover_url)}" alt="${esc(code)}" onerror="if(this.parentElement)this.parentElement.innerHTML='<div class=&quot;nocover&quot;>${esc(code)}</div>'">`
     : `<div class="nocover">${esc(code)}</div>`;
   const prog = progressMap[v.code];
   const progBar = (prog && v.duration_sec) ? `<div class="card-progress"><i style="width:${Math.min(100, (prog / v.duration_sec) * 100)}%"></i></div>` : '';
@@ -296,18 +296,51 @@ function trimWindowFront() {
   }
 }
 // Render a fresh window ENDING at page p: pages max(1, p-99)..p, at
-// most 100 pages in one go. This is how a jump to a far page (forward
-// hundreds of pages, or back before the loaded window) works without
-// ever building hundreds of pages of DOM on the way there.
-function renderWindowEndingAt(p) {
+// most 100 pages. This is how a jump to a far page (forward hundreds
+// of pages, or back before the loaded window) works without ever
+// building hundreds of pages of DOM on the way there.
+// Cards are inserted in small chunks with a frame between chunks:
+// building 2,400 cards in one innerHTML froze iPhone Safari for
+// seconds — every button looked dead (Jing, 2026-12-14). Chunked,
+// the pager and buttons stay responsive while the window fills in.
+// A newer goto/filter bumps renderToken and cancels the fill.
+let renderToken = 0;
+function nextFrame() {
+  return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+}
+async function renderWindowEndingAt(p, token, onReady) {
   const end = Math.min(p * PAGE_SIZE, filtered.length);
   const start = (Math.max(1, p - MAX_LOADED_PAGES + 1) - 1) * PAGE_SIZE;
   detachPreviews();
-  grid.innerHTML = filtered.slice(start, end).map(cardHTML).join('');
+  grid.innerHTML = '';
   winStart = start;
   shown = end;
+  updateListChrome();
+  // Render the target page's chunk FIRST so the page asked for is on
+  // screen at once, then prepend the earlier window pages chunk by
+  // chunk (scroll-compensated, so the view never jumps). Waiting for
+  // all 100 pages before showing anything looked like a freeze.
+  const CHUNK = PAGE_SIZE * 4;
+  let filledFrom = Math.max(start, end - CHUNK);
+  grid.insertAdjacentHTML('beforeend', filtered.slice(filledFrom, end).map(cardHTML).join(''));
+  if (onReady) onReady(filledFrom);
+  while (filledFrom > start) {
+    await nextFrame();
+    if (token !== renderToken) return false;
+    const nextFrom = Math.max(start, filledFrom - CHUNK);
+    const anchor = grid.firstChild;
+    const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
+    grid.insertAdjacentHTML('afterbegin', filtered.slice(nextFrom, filledFrom).map(cardHTML).join(''));
+    filledFrom = nextFrom;
+    if (anchor && anchorTop != null) {
+      const delta = anchor.getBoundingClientRect().top - anchorTop;
+      if (delta) window.scrollBy(0, delta);
+    }
+  }
+  if (token !== renderToken) return false;
   reattachPreviews();
   updateListChrome();
+  return true;
 }
 function renderGrid(reset) {
   // A reset re-renders the whole list (filter / search / section change,
@@ -321,7 +354,7 @@ function renderGrid(reset) {
   // shard arrival was the old bug: tap a cover while the catalog was
   // still loading and the preview died a second later when the next
   // shard landed.
-  if (reset) { detachPreviews(); grid.innerHTML = ''; winStart = 0; shown = 0; }
+  if (reset) { renderToken++; detachPreviews(); grid.innerHTML = ''; winStart = 0; shown = 0; }
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
   shown += slice.length;
@@ -384,12 +417,17 @@ window.addEventListener('resize', () => {
     fitCountLine(); // count line must stay on one line after any resize
   }, 200);
 });
-function gotoPage(p) {
+async function gotoPage(p) {
   const total = totalPages();
   if (!total) return;
   p = Math.min(total, Math.max(1, p));
   const target = Math.min(p * PAGE_SIZE, filtered.length);
   const cur = currentPage();
+  const token = ++renderToken; // cancels any window fill still running
+  // If a chunked fill was cancelled mid-way the DOM holds fewer cards
+  // than the window counts say: rebuild the window ending at p rather
+  // than appending onto a partial grid.
+  const domMismatch = grid.children.length !== shown - winStart;
   // Sliding window (at most MAX_LOADED_PAGES pages in the DOM):
   // - Forward a little (next page / Load More territory): append the
   //   missing pages one by one; trimWindowFront unloads the earliest
@@ -402,43 +440,55 @@ function gotoPage(p) {
   //   page from the end (previews detached first, keep playing).
   // - Back before the loaded window (jump back to an unloaded page):
   //   render a fresh window ending at the target, reloading it.
-  if (p > cur) {
-    if (p - cur > MAX_LOADED_PAGES) {
-      renderWindowEndingAt(p);
-    } else {
-      while (shown < target) renderGrid(false);
-      // A preview detached by an earlier unload re-attaches here when
-      // its card comes back into the list.
-      reattachPreviews();
-    }
-  } else if (p < cur) {
-    if (target <= winStart) {
-      renderWindowEndingAt(p);
-    } else {
-      detachPreviews();
-      if (grid.children.length === shown - winStart) {
-        while (grid.children.length > target - winStart) grid.removeChild(grid.lastChild);
-        shown = target;
-      } else {
-        // DOM and counts disagree (should not happen): rebuild the
-        // window ending at the target, still preserving previews.
-        renderWindowEndingAt(p);
+  let scrolledToTarget = false;
+  if (domMismatch || (p > cur && p - cur > MAX_LOADED_PAGES) || (p < cur && target <= winStart)) {
+    const done = renderWindowEndingAt(p, token, (filledFrom) => {
+      // Target page chunk is in: show it immediately, earlier pages
+      // prepend behind with scroll compensation.
+      const anchor = grid.children[(p - 1) * PAGE_SIZE - filledFrom];
+      if (anchor) {
+        const top = anchor.getBoundingClientRect().top + window.scrollY - 76;
+        window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+        scrolledToTarget = true;
       }
-      reattachPreviews();
-      updateListChrome();
+    });
+    renderPager(); // page number reacts at once, fill continues behind
+    if (!(await done) || token !== renderToken) return;
+  } else if (p > cur) {
+    // Append missing pages in chunks too — appending up to 100 pages
+    // in one synchronous loop froze the phone the same way.
+    let added = 0;
+    while (shown < target) {
+      if (token !== renderToken) return;
+      renderGrid(false);
+      if (++added % 4 === 0 && shown < target) await nextFrame();
     }
+    // A preview detached by an earlier unload re-attaches here when
+    // its card comes back into the list.
+    reattachPreviews();
+  } else if (p < cur) {
+    detachPreviews();
+    while (grid.children.length > target - winStart) grid.removeChild(grid.lastChild);
+    shown = target;
+    reattachPreviews();
+    updateListChrome();
   }
+  if (token !== renderToken) return;
   renderPager();
   // Jump to the first card of the target page, NOT the very top: in the
   // loaded window, page N's first card is child (N-1)*24 - winStart.
   // Scroll it to just below the sticky header so the page you asked
-  // for is actually what you see.
-  const anchor = grid.children[(p - 1) * PAGE_SIZE - winStart];
-  if (anchor) {
+  // for is actually what you see. Instant, never smooth: a smooth
+  // scroll over a 100-page window travels ~220,000px and Safari
+  // ignores taps for the whole ride — buttons looked dead.
+  const anchor = scrolledToTarget ? null : grid.children[(p - 1) * PAGE_SIZE - winStart];
+  if (scrolledToTarget) {
+    // Already showing the target page; prepend compensation kept it put.
+  } else if (anchor) {
     const top = anchor.getBoundingClientRect().top + window.scrollY - 76;
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
   } else {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
   }
 }
 function doJumpPage() {
@@ -2155,10 +2205,23 @@ const MAX_WARM = 2;
 let warmTimer = null;
 function warmVisiblePreviews() {
   if (!overlay.hidden || document.visibilityState !== 'visible') return;
-  const visible = [...grid.querySelectorAll('.card')].filter((c) => {
-    const r = c.getBoundingClientRect();
-    return r.bottom > 0 && r.top < window.innerHeight;
-  });
+  // Only scan cards near the viewport: with a 100-page window loaded
+  // (2,400 cards) measuring every card on each scroll stop froze the
+  // phone. Estimate the first near-viewport index from row height.
+  const kids = grid.children;
+  let from = 0;
+  if (kids.length > 60 && kids[0].offsetHeight) {
+    const cols = window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2;
+    const rowH = kids[0].offsetHeight + 14;
+    const gridTop = grid.getBoundingClientRect().top + window.scrollY;
+    from = Math.max(0, Math.floor((window.scrollY - gridTop) / rowH) * cols - cols * 2);
+  }
+  const visible = [];
+  for (let i = from; i < Math.min(kids.length, from + 80); i++) {
+    const r = kids[i].getBoundingClientRect();
+    if (r.bottom > 0 && r.top < window.innerHeight) visible.push(kids[i]);
+    else if (r.top >= window.innerHeight && visible.length) break;
+  }
   for (const [code, e] of previews) {
     if (e.warming && !visible.some((c) => c.dataset.code === code)) closePreview(code, false);
   }
@@ -2461,7 +2524,12 @@ bulkStopBtn.addEventListener('click', () => {
   if (bulkRunning) { bulkStop = true; bulkStopBtn.textContent = '停止中…'; }
   else bulkPanel.hidden = true;
 });
-moreBtn.addEventListener('click', () => renderGrid(false));
+moreBtn.addEventListener('click', () => {
+  // Mid-fill (chunked window still building): go through gotoPage so
+  // the partial grid is rebuilt instead of appended onto.
+  if (grid.children.length !== shown - winStart) gotoPage(currentPage() + 1);
+  else renderGrid(false);
+});
 
 // ---------- Catalog loading: progressive, fault-tolerant ----------
 // Old behaviour: fetch ALL 37 parts with one Promise.all and render only
