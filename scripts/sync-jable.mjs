@@ -83,7 +83,11 @@ const PAGES = Number(process.env.PAGES || 20);
 const START_PAGE = Number(process.env.START_PAGE || 0);
 const MAX_DETAIL = Number(process.env.MAX_DETAIL || 2000);
 const CONCURRENCY = Number(process.env.CONCURRENCY || 6);
-const FORCE = process.env.FORCE === '1'; // re-fetch every card on scanned pages (repair run)
+const FORCE = process.env.FORCE === '1';
+const ADD_NEW = process.env.ADD_NEW !== '0'; // Jing 2026-12-14: new videos
+// enter the catalog once a day at 18:00 Asia/Taipei; hourly runs set
+// ADD_NEW=0 so they only refresh stream tokens (~3h life) and never
+// add new codes. The daily 18:00 run leaves ADD_NEW unset (=1). // re-fetch every card on scanned pages (repair run)
 const REMERGE = process.env.REMERGE === '1'; // no fetching: re-apply the
 // journal onto the current on-disk catalog (repairs any Jable records
 // wiped by a concurrent writer — e.g. verify-zh.mjs loads ZH once at
@@ -374,6 +378,7 @@ async function main() {
       if (seen.has(c.code)) continue;
       seen.add(c.code);
       const existing = byCode.get(normCode(c.code));
+      if (!ADD_NEW && !existing) continue; // hourly stream-refresh run: no new videos
       if (FORCE) { toDetail.push(c); continue; }
       if (!existing || existing.source !== 'jable') toDetail.push(c);
       else if (!existing.cover_url && c.cover_thumb) existing.cover_url = c.cover_thumb;

@@ -54,6 +54,8 @@ const PAGES = Number(process.env.PAGES || 0);
 const MAX_DETAIL = Number(process.env.MAX_DETAIL || 1000);
 const CONCURRENCY = Number(process.env.CONCURRENCY || 6);
 const CLEAN = process.env.CLEAN === '1';
+const ADD_NEW = process.env.ADD_NEW !== '0'; // see sync-jable.mjs:
+// hourly runs ADD_NEW=0 (stream refresh only), daily 18:00 adds new.
 
 // An ad video: Jable marks its own ad slots with "[廣告]" in the
 // title. Titles that merely MENTION 廣告 in the plot are NOT ads.
@@ -276,6 +278,7 @@ async function main() {
   }
   const keptStale = byCode.size;
   for (const c of cards) {
+    if (!ADD_NEW && !prevByCode.has(c.code) && !zhByCode.has(c.code)) continue;
     const zhRec = zhByCode.get(c.code);
     // Only copy the ZH record if its stream token is still fresh.
     // The ZH back-catalog cycle takes ~10h to revisit a video, far
