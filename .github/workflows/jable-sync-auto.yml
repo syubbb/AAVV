@@ -28,7 +28,7 @@ name: Jable catalog sync
 
 on:
   schedule:
-    - cron: '37 * * * *'
+    - cron: '23 * * * *'
     - cron: '0 10 * * *'
   workflow_dispatch:
 
