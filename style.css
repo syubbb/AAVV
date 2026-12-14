@@ -16,6 +16,10 @@
 * { box-sizing: border-box; }
 /* We compensate scroll ourselves when pages load/unload; the
    browser's own scroll anchoring would fight it. */
+/* Native scrollbar hidden: the custom #scrollThumb replaces it,
+   confined to the middle grid area (Jing, 2026-12-14). */
+html { scrollbar-width: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
 body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", system-ui, sans-serif; }
 .code-font { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 
@@ -149,6 +153,15 @@ body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--tex
   #jumpPageInput { width: 64px; }
 }
 
+/* Custom scrollbar thumb: fixed on the right edge, but its top/height
+   are set in JS so it only ever travels between the sticky top bar's
+   bottom edge and the fixed pagination bar's top edge — the middle
+   grid area. Wide invisible hit area, thin visible bar. */
+#scrollThumb { position: fixed; right: 0; width: 18px; z-index: 35; touch-action: none; cursor: grab; opacity: .55; transition: opacity .25s; }
+#scrollThumb::after { content: ''; position: absolute; right: 2px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: rgba(255,255,255,.55); }
+#scrollThumb.scrolling, #scrollThumb.dragging { opacity: 1; }
+#scrollThumb.dragging { cursor: grabbing; }
+#scrollThumb[hidden] { display: none; }
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding-top: 8px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, 1fr); } }

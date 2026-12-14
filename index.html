@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214l">
+<link rel="stylesheet" href="style.css?v=20261214m">
 </head>
 <body>
 <header class="topbar">
@@ -121,6 +121,12 @@
   </div>
 </div>
 
+<!-- Custom scrollbar thumb (Jing, 2026-12-14): only inside the
+     middle grid area — never over the top search/button bar, never
+     over the bottom pagination bar. Its position/size reflect the
+     currently loaded pages only. -->
+<div id="scrollThumb" aria-hidden="true"></div>
+
 <!-- Player overlay -->
 <div id="playerOverlay" class="overlay" hidden>
   <div class="player-card">
@@ -218,7 +224,7 @@
 <!-- Long-press peek: detail-screen preview while a card is held,
      release restores the list (pointer-events none, see app.js). -->
 <div id="peekOverlay" class="overlay peek-overlay" hidden></div>
-<script src="app.js?v=20261214r"></script>
+<script src="app.js?v=20261214s"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

@@ -279,6 +279,7 @@ function cardHTML(v) {
 function loadedStartPage() { return Math.floor(winStart / PAGE_SIZE) + 1; }
 function loadedEndPage() { return shown ? Math.ceil(shown / PAGE_SIZE) : 0; }
 function updateListChrome() {
+  scheduleScrollThumb();
   emptyState.hidden = filtered.length > 0;
   // Only the loaded window counts — after a jump to page 500 this used
   // to read 已顯示 12000, which is exactly the overload Jing reported.
@@ -423,6 +424,64 @@ function renderGrid(reset) {
   updateListChrome();
 }
 
+// ---------- Custom scrollbar thumb: middle grid area only ----------
+// Jing, 2026-12-14: 滑軌位置只會在中間的圖塊區域 — the right-edge
+// thumb must travel only between the sticky top bar (search/buttons)
+// and the fixed bottom pagination bar, never over either. The native
+// scrollbar spans the whole viewport, so it is hidden in CSS and this
+// thumb replaces it. Position/size reflect the LOADED pages only
+// (document height = loaded window): jump 50 (50-59 loaded) thumb at
+// the top of the grid area, page 59 at the bottom. Draggable.
+let scrollThumbQueued = false, scrollThumbFadeTimer = null;
+function updateScrollThumb() {
+  const thumb = $('scrollThumb');
+  if (!thumb) return;
+  const docH = document.documentElement.scrollHeight;
+  const maxScroll = docH - window.innerHeight;
+  if (!overlay.hidden || maxScroll <= 0 || !grid.children.length) { thumb.hidden = true; return; }
+  const topBar = document.querySelector('.topbar');
+  const pageBar = $('pageBar');
+  const trackTop = topBar ? Math.max(0, topBar.getBoundingClientRect().bottom) : 0;
+  const trackBottom = pageBar ? Math.min(window.innerHeight, pageBar.getBoundingClientRect().top) : window.innerHeight;
+  const trackH = trackBottom - trackTop;
+  if (trackH <= 40) { thumb.hidden = true; return; }
+  const thumbH = Math.max(28, Math.min(trackH, trackH * window.innerHeight / docH));
+  const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+  thumb.hidden = false;
+  thumb.style.top = Math.round(trackTop + (trackH - thumbH) * ratio) + 'px';
+  thumb.style.height = Math.round(thumbH) + 'px';
+  thumb.dataset.trackTop = trackTop;
+  thumb.dataset.trackH = trackH;
+  thumb.dataset.thumbH = thumbH;
+  thumb.dataset.maxScroll = maxScroll;
+}
+function scheduleScrollThumb() {
+  if (scrollThumbQueued) return;
+  scrollThumbQueued = true;
+  requestAnimationFrame(() => { scrollThumbQueued = false; updateScrollThumb(); });
+}
+(function initScrollThumbDrag() {
+  const thumb = $('scrollThumb');
+  if (!thumb) return;
+  let startY = 0, startScroll = 0;
+  thumb.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    startY = e.clientY; startScroll = window.scrollY;
+    thumb.classList.add('dragging');
+    thumb.setPointerCapture(e.pointerId);
+  });
+  thumb.addEventListener('pointermove', (e) => {
+    if (!thumb.classList.contains('dragging')) return;
+    const travel = Number(thumb.dataset.trackH || 0) - Number(thumb.dataset.thumbH || 0);
+    const maxScroll = Number(thumb.dataset.maxScroll || 0);
+    if (travel <= 0 || maxScroll <= 0) return;
+    window.scrollTo(0, startScroll + (e.clientY - startY) / travel * maxScroll);
+  });
+  const end = () => thumb.classList.remove('dragging');
+  thumb.addEventListener('pointerup', end);
+  thumb.addEventListener('pointercancel', end);
+})();
+
 // ---------- Fixed bottom pagination ----------
 // The bar itself is position:fixed in CSS (always visible while scrolling).
 // Paging agrees on what "page N" means (videos (N-1)*24 .. N*24-1), but
@@ -474,6 +533,7 @@ window.addEventListener('resize', () => {
     const narrow = window.innerWidth < 480;
     if (narrow !== pagerNarrow) { pagerNarrow = narrow; renderPager(); }
     fitCountLine(); // count line must stay on one line after any resize
+    scheduleScrollThumb();
     // Card height changed with the width: keep the current page
     // anchored in the viewport.
     const anchor = grid.children[(viewPage - 1) * PAGE_SIZE - winStart];
@@ -586,6 +646,13 @@ function updateViewPageFromScroll() {
 window.addEventListener('scroll', () => {
   const dir = window.scrollY - lastScrollY;
   lastScrollY = window.scrollY;
+  scheduleScrollThumb();
+  const thumb = $('scrollThumb');
+  if (thumb) {
+    thumb.classList.add('scrolling');
+    clearTimeout(scrollThumbFadeTimer);
+    scrollThumbFadeTimer = setTimeout(() => thumb.classList.remove('scrolling'), 700);
+  }
   updateViewPageFromScroll();
   maybeAutoExpand(dir);
 }, { passive: true });
@@ -841,6 +908,7 @@ function openVideo(code, opts = {}) {
   jumpError.hidden = true;
   videoWrap.style.aspectRatio = '16 / 9';
   overlay.hidden = false;
+  scheduleScrollThumb();
   document.body.style.overflow = 'hidden';
   overlay.scrollTop = overlayScrollMap[v.code] || 0; // back to where you were in the details
   if (!opts.fromHistory) {
@@ -1631,6 +1699,7 @@ function closePlayerUI() {
   if (hls) { hls.destroy(); hls = null; }
   video.pause(); video.removeAttribute('src'); video.load();
   overlay.hidden = true;
+  scheduleScrollThumb();
   document.body.style.overflow = '';
   current = null;
   setMediaTitle(false);
