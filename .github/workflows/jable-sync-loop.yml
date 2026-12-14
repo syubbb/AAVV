@@ -90,11 +90,11 @@ jobs:
           exit 1
 
       continue:
-    needs: refresh
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.chain) && (!inputs.probe || inputs.chain) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-    steps:
+          needs: refresh
+          if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.chain) && (!inputs.probe || inputs.chain) }}
+          runs-on: ubuntu-latest
+          timeout-minutes: 75
+          steps:
       - name: Dispatch the next hourly refresh
         env:
           GH_TOKEN: ${{ github.token }}
