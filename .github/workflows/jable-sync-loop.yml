@@ -7,8 +7,8 @@
 # GITHUB_TOKEN is exempt from the recursion guard), forming a chain
 # that keeps GitHub updating streams on its own. The schedule below
 # is kept only as a backup starter if the chain ever breaks.
-# New videos: only in the run whose hour is 18:00 Asia/Taipei
-# (10:00 UTC); other hours refresh streams only (ADD_NEW=0).
+# New videos: once per day, in the first run at or after 18:00 Asia/Taipei,
+# (10:00 UTC), tracked by data/add-new-state.txt; other runs refresh streams only.
 name: Jable stream sync loop
 
 on:
@@ -42,12 +42,19 @@ jobs:
           for round in 1 2 3 4 5 6; do
             echo "=== round $round $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
             hour_utc=$(date -u +%H)
-            if [ "$hour_utc" = "10" ]; then ADD_NEW=1; else ADD_NEW=0; fi
+            today_utc=$(date -u +%F)
+            last_add=$(cat data/add-new-state.txt 2>/dev/null || echo "")
+            if [ "$hour_utc" -ge 10 ] && [ "$last_add" != "$today_utc" ]; then
+              ADD_NEW=1
+              echo "$today_utc" > data/add-new-state.txt
+            else
+              ADD_NEW=0
+            fi
             export ADD_NEW
             START_PAGE=1 PAGES=30 MAX_DETAIL=800 CONCURRENCY=6 node scripts/sync-jable.mjs || echo "hot sync failed round $round"
             PAGES=90 MAX_DETAIL=2400 CONCURRENCY=6 node scripts/sync-jable.mjs || echo "back sync failed round $round"
             PAGES=0 MAX_DETAIL=1000 CONCURRENCY=6 node scripts/sync-jable-uncensored.mjs || echo "uncensored sync failed round $round"
-            git add data/videos.json data/sync-state.json data/manifest.json data/parts/ data/jable-sync-state.json data/jable-journal.json data/en-videos.json data/en-manifest.json data/en-parts/ data/en-sync-state.json || true
+            git add data/videos.json data/sync-state.json data/manifest.json data/parts/ data/jable-sync-state.json data/jable-journal.json data/en-videos.json data/en-manifest.json data/en-parts/ data/en-sync-state.json data/add-new-state.txt || true
             if git diff --cached --quiet; then
               echo "no changes round $round"
             else
