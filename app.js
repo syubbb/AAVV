@@ -24,6 +24,12 @@ const LS_SECTION = 'aavv-section-v1';
 const LS_SAVED = 'aavv-saved-v1';
 const LS_SAVED_EN = 'aavv-saved-en-v1';
 const PAGE_SIZE = 24;
+// Sliding window (Jing, 2026-12-14): at most 100 pages of cards stay
+// loaded in the DOM. Loading page 151 unloads page 51, so the list
+// shows pages 52-151 — accumulating hundreds of pages froze the page.
+// Earlier pages come back only by jumping to them (pager / jump box),
+// which re-renders a fresh window ending at the target page.
+const MAX_LOADED_PAGES = 100;
 
 // Section: 'zh' (default) or 'en' (無碼區). Persisted; the site always opens
 // on the Chinese section unless the user last chose 無碼區.
@@ -38,7 +44,8 @@ const catalogs = { zh: [], en: [] };
 const manifestUpdatedBy = { zh: null, en: null };
 let videos = [];
 let filtered = [];
-let shown = 0;
+let shown = 0; // end index (exclusive) of the loaded window in `filtered`
+let winStart = 0; // start index of the loaded window; grid holds filtered[winStart..shown]
 let current = null;
 let hls = null;
 let hideTimer = null;
@@ -253,6 +260,55 @@ function cardHTML(v) {
   </button>`;
 }
 
+function updateListChrome() {
+  emptyState.hidden = filtered.length > 0;
+  moreBtn.textContent = `載入更多（已顯示 ${shown} / ${filtered.length}）`;
+  moreBtn.style.display = shown < filtered.length ? '' : 'none';
+  renderPager();
+}
+// Unload the earliest pages once more than MAX_LOADED_PAGES are loaded
+// (Jing, 2026-12-14: at page 150 only pages 51-150 stay loaded; loading
+// page 151 drops page 51, leaving 52-151). Removal is page-aligned.
+// A preview on an unloaded card is detached first so it keeps playing
+// (muted) and re-attaches when its page is jumped back to; previews on
+// cards that stay are never touched. Scroll is compensated by the
+// exact height removed, so the viewport does not jump when the front
+// of the list disappears under it.
+function trimWindowFront() {
+  const excess = (shown - winStart) - MAX_LOADED_PAGES * PAGE_SIZE;
+  if (excess <= 0) return;
+  const remove = Math.min(shown - winStart, Math.ceil(excess / PAGE_SIZE) * PAGE_SIZE);
+  if (!remove || grid.children.length < remove) return;
+  const removed = new Set();
+  for (let i = 0; i < remove; i++) removed.add(grid.children[i]);
+  previews.forEach((entry) => {
+    if (entry.card && removed.has(entry.card) && entry.video && entry.video.parentNode) {
+      entry.video.parentNode.removeChild(entry.video); // keep playing detached
+    }
+  });
+  const anchor = grid.children[remove];
+  const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
+  for (let i = 0; i < remove; i++) grid.removeChild(grid.firstChild);
+  winStart += remove;
+  if (anchor && anchorTop != null) {
+    const delta = anchorTop - anchor.getBoundingClientRect().top;
+    if (delta) window.scrollBy(0, -delta);
+  }
+}
+// Render a fresh window ENDING at page p: pages max(1, p-99)..p, at
+// most 100 pages in one go. This is how a jump to a far page (forward
+// hundreds of pages, or back before the loaded window) works without
+// ever building hundreds of pages of DOM on the way there.
+function renderWindowEndingAt(p) {
+  const end = Math.min(p * PAGE_SIZE, filtered.length);
+  const start = (Math.max(1, p - MAX_LOADED_PAGES + 1) - 1) * PAGE_SIZE;
+  detachPreviews();
+  grid.innerHTML = filtered.slice(start, end).map(cardHTML).join('');
+  winStart = start;
+  shown = end;
+  reattachPreviews();
+  updateListChrome();
+}
 function renderGrid(reset) {
   // A reset re-renders the whole list (filter / search / section change,
   // or a catalog shard arriving late). Previews are NOT stopped by it:
@@ -265,24 +321,24 @@ function renderGrid(reset) {
   // shard arrival was the old bug: tap a cover while the catalog was
   // still loading and the preview died a second later when the next
   // shard landed.
-  if (reset) { detachPreviews(); grid.innerHTML = ''; }
+  if (reset) { detachPreviews(); grid.innerHTML = ''; winStart = 0; shown = 0; }
   const slice = filtered.slice(shown, shown + PAGE_SIZE);
   grid.insertAdjacentHTML('beforeend', slice.map(cardHTML).join(''));
   shown += slice.length;
+  trimWindowFront(); // sliding window: never keep >100 pages loaded
   if (reset) {
     reattachPreviews();
   }
-  emptyState.hidden = filtered.length > 0;
-  moreBtn.textContent = `載入更多（已顯示 ${shown} / ${filtered.length}）`;
-  moreBtn.style.display = shown < filtered.length ? '' : 'none';
-  renderPager();
+  updateListChrome();
 }
 
 // ---------- Fixed bottom pagination ----------
 // The bar itself is position:fixed in CSS (always visible while scrolling);
-// "Load More" stays in the list and scrolls away. Paging renders the
-// list cumulatively up to the target page, so Load More and paging agree
-// on what "page N" means: page N = first N x 24 videos shown.
+// "Load More" stays in the list and scrolls away. Load More and paging
+// agree on what "page N" means (videos (N-1)*24 .. N*24-1), but only a
+// sliding window of at most MAX_LOADED_PAGES pages stays in the DOM:
+// at page 150 pages 51-150 are loaded, loading 151 unloads 51
+// (52-151). Earlier pages return only by jumping to them.
 const prevPageBtn = $('prevPageBtn'), nextPageBtn = $('nextPageBtn'),
   pageNums = $('pageNums'), pageInfo = $('pageInfo'),
   jumpPageInput = $('jumpPageInput'), jumpPageBtn = $('jumpPageBtn');
@@ -333,39 +389,51 @@ function gotoPage(p) {
   if (!total) return;
   p = Math.min(total, Math.max(1, p));
   const target = Math.min(p * PAGE_SIZE, filtered.length);
-  // Pages are cumulative (page N = first N x 24 shown), so a switch
-  // never needs a full re-render:
-  // - Forward (next page): just append the missing cards. Cards already
-  //   on screen — and any preview playing in them — are not touched.
-  // - Back (previous page): drop the cards past the target page from
-  //   the end. Previews are detached first so a preview on a dropped
-  //   card keeps playing detached, and re-attached when its page
-  //   returns; previews on cards that stay are never touched.
-  // Only if the DOM and the count disagree (should not happen) fall
-  // back to the old wipe-and-rebuild, still preserving previews.
-  if (target > shown) {
-    while (shown < target) renderGrid(false);
-    // A preview detached by an earlier trip to a smaller page re-attaches
-    // here when its card comes back into the list.
-    reattachPreviews();
-  } else if (target < shown) {
-    detachPreviews();
-    if (grid.children.length === shown) {
-      while (grid.children.length > target) grid.removeChild(grid.lastChild);
-      shown = target;
+  const cur = currentPage();
+  // Sliding window (at most MAX_LOADED_PAGES pages in the DOM):
+  // - Forward a little (next page / Load More territory): append the
+  //   missing pages one by one; trimWindowFront unloads the earliest
+  //   page each time the window would exceed 100 pages (150 -> 51-150,
+  //   load 151 -> 52-151). Cards already on screen — and any preview
+  //   playing in them — are not touched.
+  // - Forward far (jump hundreds of pages): render a fresh window
+  //   ending at the target directly; never build the pages in between.
+  // - Back within the loaded window: drop the cards past the target
+  //   page from the end (previews detached first, keep playing).
+  // - Back before the loaded window (jump back to an unloaded page):
+  //   render a fresh window ending at the target, reloading it.
+  if (p > cur) {
+    if (p - cur > MAX_LOADED_PAGES) {
+      renderWindowEndingAt(p);
     } else {
-      grid.innerHTML = '';
-      shown = 0;
       while (shown < target) renderGrid(false);
+      // A preview detached by an earlier unload re-attaches here when
+      // its card comes back into the list.
+      reattachPreviews();
     }
-    reattachPreviews();
+  } else if (p < cur) {
+    if (target <= winStart) {
+      renderWindowEndingAt(p);
+    } else {
+      detachPreviews();
+      if (grid.children.length === shown - winStart) {
+        while (grid.children.length > target - winStart) grid.removeChild(grid.lastChild);
+        shown = target;
+      } else {
+        // DOM and counts disagree (should not happen): rebuild the
+        // window ending at the target, still preserving previews.
+        renderWindowEndingAt(p);
+      }
+      reattachPreviews();
+      updateListChrome();
+    }
   }
   renderPager();
-  // Jump to the first card of the target page, NOT the very top: pages
-  // are cumulative (page N = first N x 24 shown), so page N's first card
-  // is child (N-1)*24. Scroll it to just below the sticky header so the
-  // page you asked for is actually what you see.
-  const anchor = grid.children[(p - 1) * PAGE_SIZE];
+  // Jump to the first card of the target page, NOT the very top: in the
+  // loaded window, page N's first card is child (N-1)*24 - winStart.
+  // Scroll it to just below the sticky header so the page you asked
+  // for is actually what you see.
+  const anchor = grid.children[(p - 1) * PAGE_SIZE - winStart];
   if (anchor) {
     const top = anchor.getBoundingClientRect().top + window.scrollY - 76;
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
