@@ -1229,6 +1229,23 @@ function showStreamState(kind, msg) {
   noStream.hidden = false;
   retryStreamBtn.hidden = kind !== 'error';
 }
+// Desktop Chrome (hls.js) cannot fetch Jable playlists/segments
+// directly: mushroomtrack sends no Access-Control-Allow-Origin for
+// our origin (verified 2026-12-14: direct ACAO null, via
+// proxy.cors.dev ACAO echoes our origin and segments fetch 206).
+// Route hls.js requests for those hosts through the proxy; Safari
+// native HLS needs no CORS and keeps the direct URL.
+function proxiedStreamUrl(url) {
+  return /mushroomtrack|alonestreaming/.test(url) ? 'https://proxy.cors.dev/' + url : url;
+}
+function hlsConfig(extra) {
+  return Object.assign({}, extra, {
+    xhrSetup(xhr, url) {
+      const proxied = proxiedStreamUrl(url);
+      if (proxied !== url) xhr.open('GET', proxied, true);
+    },
+  });
+}
 function attachStream(url, v) {
   const resume = progressMap[v.code] || 0;
   const start = () => {
@@ -1243,8 +1260,8 @@ function attachStream(url, v) {
     ensureHls().then((ok) => {
       if (current !== v) return; // player already closed / switched video
       if (ok && window.Hls && Hls.isSupported()) {
-        hls = new Hls({ maxBufferLength: 30 });
-        hls.loadSource(url);
+        hls = new Hls(hlsConfig({ maxBufferLength: 30 }));
+        hls.loadSource(proxiedStreamUrl(url));
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, start);
         hls.on(Hls.Events.ERROR, (_, data) => {
@@ -1322,7 +1339,14 @@ function fetchJableViaProxy(url) {
   // comment-list and ACAO *; scripts are stripped, so it serves
   // comments even when it cannot mint a stream token).
   const jpUrl = url.replace('https://jable.tv/', 'https://jp.jable.tv/');
+  // Verified 2026-12-14: proxy.cors.dev egress is intermittently
+  // 403'd by Jable, the very next retry returns the full page.
+  // Eight alternating attempts with growing pauses ride that out.
   const attempts = [
+    'https://proxy.cors.dev/' + url,
+    'https://proxy.cors.dev/' + jpUrl,
+    'https://proxy.cors.dev/' + url,
+    'https://proxy.cors.dev/' + jpUrl,
     'https://proxy.cors.dev/' + url,
     'https://proxy.cors.dev/' + jpUrl,
     'https://proxy.cors.dev/' + url,
@@ -1337,7 +1361,7 @@ function fetchJableViaProxy(url) {
           if (looksLikeJablePage(html)) { proxyCache.set(url, { html, at: Date.now() }); return html; }
         }
       } catch (e) { /* next proxy */ }
-      await new Promise((res) => setTimeout(res, 700));
+      await new Promise((res) => setTimeout(res, 700 + attempts.indexOf(proxied) * 400));
     }
     try {
       const r = await fetchWithTimeout('https://api.firecrawl.dev/v2/scrape', 30000, {
@@ -2295,8 +2319,8 @@ async function startPreview(code, shown) {
           // preview fetches ~2 segments total and never the rest of the
           // film; startLevel 0 puts the first frame on the smallest
           // rendition instead of waiting for a high-quality one.
-          entry.hls = new Hls({ maxBufferLength: PREVIEW_SECONDS + 2, maxMaxBufferLength: PREVIEW_SECONDS + 4, backBufferLength: PREVIEW_SECONDS + 4, startLevel: 0, startPosition: highlight > 0 ? highlight : -1 });
-          entry.hls.loadSource(lowUrl);
+          entry.hls = new Hls(hlsConfig({ maxBufferLength: PREVIEW_SECONDS + 2, maxMaxBufferLength: PREVIEW_SECONDS + 4, backBufferLength: PREVIEW_SECONDS + 4, startLevel: 0, startPosition: highlight > 0 ? highlight : -1 }));
+          entry.hls.loadSource(proxiedStreamUrl(lowUrl));
           entry.hls.attachMedia(previewVideo);
           entry.hls.on(Hls.Events.MANIFEST_PARSED, () => {
             // Lock the lowest rendition: auto-level must not climb to
@@ -2639,7 +2663,7 @@ async function runBulkRefresh() {
   bulkRunning = true; bulkStop = false;
   bulkRefreshBtn.disabled = true; bulkRefreshBtn.textContent = '更新中…';
   bulkPanel.hidden = false; bulkStopBtn.hidden = false; bulkStopBtn.textContent = '停止';
-  bulkNote.textContent = '中文區＋無碼區一起更新：從最新發布的片單重新取得串流（同步每小時更新一次；還沒同步到的，下次同步後再試）。';
+  bulkNote.textContent = '中文區＋無碼區一起更新：先取最新發布的片單，再直接為目前畫面和最新的影片抓新串流。';
   const keys = ['zh', 'en'];
   const sectionName = { zh: '中文區', en: '無碼區' };
   const total = catalogs.zh.length + catalogs.en.length;
@@ -2657,11 +2681,10 @@ async function runBulkRefresh() {
     try {
       man = await fetchJsonWithRetry((key === 'en' ? 'data/en-manifest.json' : 'data/manifest.json') + '?t=' + Date.now());
     } catch (e) { /* fall through: try the parts anyway */ }
-    if (man && man.updated && manifestUpdatedBy[key] && man.updated === manifestUpdatedBy[key]) {
-      checked += cat.length; skippedSections++; skippedNames.push(sectionName[key]);
-      bulkSetProgress(checked, total, renewed, stillDead, sectionName[key]);
-      continue;
-    }
+    // Even when the published manifest is unchanged (GitHub schedule
+    // has never fired - verified 2026-12-14, 0 schedule runs), do not
+    // skip: the proxy phase below still mints fresh tokens for the
+    // videos on screen. Skipping made this button renew 0 forever.
     const parts = (man && Array.isArray(man.parts)) ? man.parts : null;
     if (!parts) { failedParts++; checked += cat.length; bulkSetProgress(checked, total, renewed, stillDead, sectionName[key]); continue; }
     const byCode = new Map(cat.map((v) => [v.code, v]));
@@ -2693,6 +2716,36 @@ async function runBulkRefresh() {
     }
     if (man && man.updated) manifestUpdatedBy[key] = man.updated;
   }
+  // Proxy phase: mint fresh tokens directly for the videos Jing can
+  // see (loaded window) plus the newest of each section, so this
+  // button works even when no sync has published anything new.
+  if (!bulkStop) {
+    const targets = [];
+    const seenCodes = new Set();
+    const addTargets = (list) => {
+      for (const v of list) {
+        if (!v || seenCodes.has(v.code)) continue;
+        if (v.stream_url && !streamExpired(v)) continue;
+        seenCodes.add(v.code); targets.push(v);
+      }
+    };
+    addTargets(filtered.slice(winStart, Math.min(shown, winStart + 24)));
+    addTargets((catalogs.zh || []).slice(0, 24));
+    addTargets((catalogs.en || []).slice(0, 24));
+    let done = 0;
+    const queue = targets.slice();
+    const worker = async () => {
+      while (queue.length && !bulkStop) {
+        const v = queue.shift();
+        const wasDead = !v.stream_url || streamExpired(v);
+        if (await refreshSingleViaProxy(v)) { if (wasDead && stillDead > 0) stillDead--; renewed++; }
+        done++;
+        bulkText.textContent = `正在更新串流（目前畫面＋最新）… 已處理 ${done}／${targets.length} 部 · 已更新 ${renewed} 部`;
+        bulkFill.style.width = targets.length ? `${Math.round((done / targets.length) * 100)}%` : '100%';
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  }
   bulkRunning = false;
   bulkRefreshBtn.disabled = false; bulkRefreshBtn.textContent = '更新串流';
   bulkStopBtn.textContent = '收起';
@@ -2701,7 +2754,7 @@ async function runBulkRefresh() {
   const skipped = skippedSections ? `${skippedNames.join('、')}片單自打開後沒有更新，已跳過。` : '';
   const failed = failedParts ? ` ${failedParts} 個分片讀取失敗。` : '';
   bulkText.textContent = `${stopped}已檢查 ${checked}／共 ${total} 部（中文區＋無碼區）。`;
-  bulkNote.textContent = `共更新 ${renewed} 部串流；${stillDead} 部仍無新串流（等下次同步，約 1 小時一次，再按一次更新串流）。點開仍失效的影片時，會自動嘗試備用來源。${skipped}${failed}`;
+  bulkNote.textContent = `共更新 ${renewed} 部串流；目前畫面和最新的影片已直接抓新串流。點開其他影片時也會自動更新這部的串流。${failed}`;
 }
 bulkRefreshBtn.addEventListener('click', runBulkRefresh);
 bulkStopBtn.addEventListener('click', () => {
