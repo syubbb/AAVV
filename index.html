@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214g">
+<link rel="stylesheet" href="style.css?v=20261214h">
 </head>
 <body>
 <header class="topbar">
@@ -38,6 +38,11 @@
         <button type="button" class="seg-btn" data-v="unwatched">未看</button>
         <button type="button" class="seg-btn" data-v="watched">已看</button>
       </div>
+      <span class="filter-group-label">儲存</span>
+      <div class="seg" id="savedSeg">
+        <button type="button" class="seg-btn on" data-v="all">全部</button>
+        <button type="button" class="seg-btn" data-v="saved">已儲存</button>
+      </div>
       <span class="filter-group-label">片長</span>
       <div class="seg" id="durSeg">
         <button type="button" class="seg-btn on" data-v="all">全部</button>
@@ -46,8 +51,8 @@
         <button type="button" class="seg-btn" data-v="over150">150分以上</button>
       </div>
       <select id="sortSelect" aria-label="排序">
+        <option value="updated" selected>最近更新</option>
         <option value="new">最新發行</option>
-        <option value="updated">最近更新</option>
         <option value="long">片長最長</option>
         <option value="unwatched-first">未看優先</option>
       </select>
@@ -197,7 +202,10 @@
   </div>
 </div>
 
-<script src="app.js?v=20261214l"></script>
+<!-- Long-press peek: detail-screen preview while a card is held,
+     release restores the list (pointer-events none, see app.js). -->
+<div id="peekOverlay" class="overlay peek-overlay" hidden></div>
+<script src="app.js?v=20261214m"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>

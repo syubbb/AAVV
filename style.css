@@ -307,3 +307,19 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
 .bulk-bar { height: 8px; border-radius: 4px; background: var(--surface-alt); margin-top: 8px; overflow: hidden; }
 .bulk-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 .bulk-note { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); }
+
+/* 儲存 bookmark icon (Jing, 2026-12-14): icon only, no text, directly
+   below 更新串流. Absolutely positioned in the empty right space of
+   the next meta row so side text layout never shifts. Filled gold
+   when saved, outline when not. */
+.meta dd.release-row .release-actions { margin-left: auto; position: relative; display: inline-flex; }
+.meta dd.release-row .release-actions .single-refresh-btn { margin-left: 0; }
+.save-btn { position: absolute; top: calc(100% + 6px); right: 0; width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.save-btn.on { color: var(--gold); border-color: var(--gold); }
+.save-btn.on svg { fill: var(--gold); }
+
+/* Long-press peek overlay: same look as the player overlay, but it
+   must never swallow the release — pointer-events none throughout. */
+.peek-overlay { z-index: 60; pointer-events: none; overflow-y: hidden; }
+.peek-overlay .peek-video img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.card { -webkit-touch-callout: none; }

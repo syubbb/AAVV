@@ -150,8 +150,26 @@ function loadCatalog() {
     // any non-Jable record on load, so a stale videos.json checked
     // into the repo can never reintroduce MissAV into the parts.
     // 2026-12-13: also drop ad videos ([廣告] titles) on load.
-    const all = loadJson(DATA, []);
-    return all.filter((v) => v.source === 'jable' && !isAd(v));
+    const all = loadJson(DATA, []).filter((v) => v.source === 'jable' && !isAd(v));
+    // data/videos.json (~20MB) is too big for the snapshot push, so
+    // the copy in the repo can lag the published parts. The parts
+    // ARE pushed — merge their jable_seq (Jable listing order) and
+    // any part-only records back in, or an Actions run starting from
+    // the stale videos.json would sink every unscanned video below
+    // the scanned ones and scramble the order (2026-12-14).
+    try {
+      const bySlug = new Map(all.map((v) => [slugOf(v), v]));
+      const files = readdirSync(join(ROOT, 'data', 'parts')).filter((f) => /^part-\d+\.json$/.test(f)).sort();
+      for (const f of files) {
+        for (const p of loadJson(join(ROOT, 'data', 'parts', f), [])) {
+          if (p.source !== 'jable' || isAd(p)) continue;
+          const cur = bySlug.get(slugOf(p));
+          if (!cur) { bySlug.set(slugOf(p), p); all.push(p); }
+          else if (p.jable_seq != null) cur.jable_seq = p.jable_seq;
+        }
+      }
+    } catch {}
+    return all;
   }
   const out = [];
   try {
@@ -193,7 +211,7 @@ function parseListing(html) {
   // [a-z0-9]+-\d+ pattern silently dropped 481 of them — the main
   // reason the catalog was 505 short on 2026-12-14. Match the whole
   // slug, derive the code from its base (detail page confirms it).
-  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-z0-9][a-z0-9_-]*)\/"[^>]*>([\s\S]*?)<\/a>/g;
+  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-zA-Z0-9][a-zA-Z0-9_-]*)\/"[^>]*>([\s\S]*?)<\/a>/g;
   let m;
   while ((m = re.exec(html))) {
     const slug = m[1];
@@ -201,7 +219,7 @@ function parseListing(html) {
     const cover = inner.match(/data-src="(https:\/\/[^"]+)"/);
     const dur = inner.match(/<span class="label">(\d+:\d+:\d+)<\/span>/);
     const base = slug.match(/^[a-z0-9]+-\d+/);
-    out.push({ slug, code: (base ? base[0] : slug).toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null });
+    out.push({ slug, code: (base ? base[0] : slug).toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null, pos: out.length });
   }
   // Dedupe: keep the FIRST occurrence per code (the img-box card with
   // cover + duration). The same URL appears again as the title link
@@ -285,8 +303,16 @@ function parseDetail(html, slug) {
   };
 }
 
+// Jable 「最近更新」 order (Jing, 2026-12-14): jable_seq = category
+// total − listing position (seeded by sync-jable-order.mjs, updated
+// on every listing scan below). Descending seq = Jable order, stable
+// when new videos land on top. Date order shuffled same-day videos.
 function sortVideos(videos) {
   return videos.sort((a, b) => {
+    const sa = a.jable_seq, sb = b.jable_seq;
+    if (sa != null && sb != null) return sb - sa;
+    if (sa != null) return -1;
+    if (sb != null) return 1;
     if (a.release_date && b.release_date) return b.release_date.localeCompare(a.release_date);
     if (a.release_date) return -1;
     if (b.release_date) return 1;
@@ -311,6 +337,7 @@ function mergeRecord(byCode, d) {
   }
   d.genres = [...new Set([...(d.genres || []), ...(prev.genres || [])])];
   if (!d.actresses.length && prev.actresses && prev.actresses.length) d.actresses = prev.actresses;
+  if (d.jable_seq == null && prev.jable_seq != null) d.jable_seq = prev.jable_seq;
   d.watched = prev.watched; d.progress_sec = prev.progress_sec;
   byCode.set(key, d);
   return wasJable ? 'refreshed' : 'replaced';
@@ -373,6 +400,8 @@ async function main() {
   console.log(`catalog: ${catalog.length} videos (jable already: ${[...byCode.values()].filter((v) => v.source === 'jable').length}); scanning listing pages ${startPage}..${endPage}`);
 
   const seen = new Set();
+  const seqBySlug = new Map(); // slug -> jable_seq from this scan
+  let listingTotal = null;
   const toDetail = [];
   // Pending slugs: detail fetches that failed (429 etc.) or overflowed
   // MAX_DETAIL in an earlier run. The page cursor advances past them,
@@ -406,7 +435,7 @@ async function main() {
     // (24/page) so new tail pages are never hidden by a stale state.
     for (const pm of html.matchAll(/chinese-subtitle\/(\d+)\//g)) totalPages = Math.max(totalPages, Number(pm[1]));
     const cm = html.match(/(\d[\d,]*)\s*部影片/);
-    if (cm) totalPages = Math.max(totalPages, Math.ceil(Number(cm[1].replace(/,/g, '')) / 24));
+    if (cm) { listingTotal = Number(cm[1].replace(/,/g, '')); totalPages = Math.max(totalPages, Math.ceil(listingTotal / 24)); }
     endPage = Math.min(startPage + PAGES - 1, totalPages);
     let cards = parseListing(html);
     lastPageCards = cards.length;
@@ -429,6 +458,9 @@ async function main() {
       } catch (e) { console.log(`page ${page} retry failed: ${e.message}`); continue; }
     }
     emptyStreak = 0;
+    for (const c of cards) {
+      if (listingTotal != null) seqBySlug.set(c.slug, listingTotal - ((page - 1) * 24 + (c.pos || 0)));
+    }
     for (const c of cards) {
       if (seen.has(c.slug)) continue;
       seen.add(c.slug);
@@ -467,6 +499,7 @@ async function main() {
       try {
         const html = await fetchText(`${BASE}/videos/${card.slug}/`);
         const d = parseDetail(html, card.slug);
+        if (seqBySlug.has(card.slug)) d.jable_seq = seqBySlug.get(card.slug);
         d.duration_sec = hmsToSec(card.duration_text);
         if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
         // Ad videos ([廣告] titles) are never collected (2026-12-13).
@@ -510,6 +543,10 @@ async function main() {
     if (r === 'added') added++;
     else if (r === 'replaced') replaced++;
     else refreshed++;
+  }
+  for (const [slug, seq] of seqBySlug) {
+    const rec = freshBy.get(slug);
+    if (rec) rec.jable_seq = seq;
   }
   const videos = writeCatalog([...freshBy.values()]);
   const jableCount = videos.filter((v) => v.source === 'jable').length;

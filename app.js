@@ -21,6 +21,8 @@ const LS_PROGRESS = 'aavv-progress-v1';
 const LS_WATCHED_EN = 'aavv-watched-en-v1';
 const LS_PROGRESS_EN = 'aavv-progress-en-v1';
 const LS_SECTION = 'aavv-section-v1';
+const LS_SAVED = 'aavv-saved-v1';
+const LS_SAVED_EN = 'aavv-saved-en-v1';
 const PAGE_SIZE = 24;
 
 // Section: 'zh' (default) or 'en' (無碼區). Persisted; the site always opens
@@ -74,10 +76,19 @@ const progressStore = {
 };
 let watchedSet = watchedStore[section];
 let progressMap = progressStore[section];
+// Saved （儲存） videos (Jing, 2026-12-14): bookmark icon in the detail
+// page, remembered in localStorage per section, filterable via
+// 篩選 → 已儲存. Separate keys per section like watched/progress.
+const savedStore = {
+  zh: new Set(JSON.parse(localStorage.getItem(LS_SAVED) || '[]')),
+  en: new Set(JSON.parse(localStorage.getItem(LS_SAVED_EN) || '[]')),
+};
+let savedSet = savedStore[section];
+const saveSaved = () => { try { localStorage.setItem(section === 'en' ? LS_SAVED_EN : LS_SAVED, JSON.stringify([...savedSet])); } catch (e) { /* ignore */ } };
 const saveWatched = () => localStorage.setItem(section === 'en' ? LS_WATCHED_EN : LS_WATCHED, JSON.stringify([...watchedSet]));
 const saveProgress = () => localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap));
 
-const filters = { q: '', jtags: new Set(), actress: '', watched: 'all', dur: 'all', sort: 'new' };
+const filters = { q: '', jtags: new Set(), actress: '', watched: 'all', saved: 'all', dur: 'all', sort: 'updated' };
 // 2026-12-13: filter groups 熱門類型 / 發行商 / 導演 / 標籤 removed,
 // and the 熱門女優 group was removed too (2026-12-13, Jing: 篩選女優
 // 不要顯示) — the panel keeps only the 9 Jable 分類 groups.
@@ -142,10 +153,22 @@ function norm(s) {
 function titleOf(v) { return v.title_zh || v.title_jp || v.code; }
 function activeFilterCount() {
   return filters.jtags.size + (filters.actress ? 1 : 0)
-    + (filters.watched !== 'all' ? 1 : 0) + (filters.dur !== 'all' ? 1 : 0)
+    + (filters.watched !== 'all' ? 1 : 0) + (filters.saved !== 'all' ? 1 : 0) + (filters.dur !== 'all' ? 1 : 0)
     + (filters.q.trim() ? 1 : 0);
 }
 
+// Jable 「最近更新」 order (Jing, 2026-12-14): every record carries
+// jable_seq = category total − listing position, seeded by
+// scripts/sync-jable-order.mjs and kept current by the sync scripts.
+// Descending jable_seq IS Jable's order; release_date alone shuffled
+// same-day videos away from Jable's front page.
+function bySeq(a, b) {
+  const sa = a.jable_seq, sb = b.jable_seq;
+  if (sa != null && sb != null) return sb - sa;
+  if (sa != null) return -1;
+  if (sb != null) return 1;
+  return (b.release_date || '').localeCompare(a.release_date || '');
+}
 function applyFilters() {
   const q = filters.q.trim().toLowerCase();
   filtered = videos.filter((v) => {
@@ -166,6 +189,7 @@ function applyFilters() {
     if (filters.actress && !(v.actresses || []).includes(filters.actress)) return false;
     if (filters.watched === 'watched' && !watchedSet.has(v.code)) return false;
     if (filters.watched === 'unwatched' && watchedSet.has(v.code)) return false;
+    if (filters.saved === 'saved' && !savedSet.has(v.code)) return false;
     if (filters.dur !== 'all') {
       const d = v.duration_sec || 0;
       if (filters.dur === 'under90' && d >= 5400) return false;
@@ -174,10 +198,11 @@ function applyFilters() {
     }
     return true;
   });
-  const byNew = (a, b) => (b.release_date || '').localeCompare(a.release_date || '');
+  const byNew = (a, b) => (b.release_date || '').localeCompare(a.release_date || '') || bySeq(a, b);
   if (filters.sort === 'long') filtered.sort((a, b) => (b.duration_sec || 0) - (a.duration_sec || 0));
-  else if (filters.sort === 'unwatched-first') filtered.sort((a, b) => ((watchedSet.has(a.code) ? 1 : 0) - (watchedSet.has(b.code) ? 1 : 0)) || byNew(a, b));
-  else filtered.sort(byNew); // new / updated: newest release first
+  else if (filters.sort === 'unwatched-first') filtered.sort((a, b) => ((watchedSet.has(a.code) ? 1 : 0) - (watchedSet.has(b.code) ? 1 : 0)) || bySeq(a, b));
+  else if (filters.sort === 'new') filtered.sort(byNew); // 最新發行
+  else filtered.sort(bySeq); // 最近更新 (default): Jable listing order
   shown = 0;
   filterBtn.textContent = '分類篩選';
   renderActiveFilters();
@@ -376,6 +401,7 @@ function selectedFilterItems() {
   if (filters.actress) items.push(['女優：' + filters.actress, () => { filters.actress = ''; }]);
   [...filters.jtags].forEach((t) => items.push([t, () => { filters.jtags.delete(t); }]));
   if (filters.watched !== 'all') items.push(['觀看狀態：' + (filters.watched === 'watched' ? '已看' : '未看'), () => { filters.watched = 'all'; }]);
+  if (filters.saved !== 'all') items.push(['已儲存', () => { filters.saved = 'all'; }]);
   if (filters.dur !== 'all') items.push(['片長：' + ({ under90: '90分內', '90-150': '90–150分', over150: '150分以上' })[filters.dur], () => { filters.dur = 'all'; }]);
   if (filters.q.trim()) items.push(['搜尋：' + filters.q.trim(), () => { filters.q = ''; searchInput.value = ''; syncClearSearchBtn(); }]);
   return items;
@@ -409,6 +435,7 @@ function chipHTML(values, selected) {
 }
 function syncPanel() {
   document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.watched));
+  document.querySelectorAll('#savedSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.saved));
   document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.classList.toggle('on', b.dataset.v === filters.dur));
   sortSelect.value = filters.sort;
   if (jableGroupsEl) jableGroupsEl.querySelectorAll('.chip:not(.more-chip)').forEach((c) => c.classList.toggle('on', filters.jtags.has(c.dataset.v)));
@@ -554,10 +581,21 @@ function openVideo(code, opts = {}) {
   ];
   // Jing, 2026-12-14: the per-video stream-refresh button sits at the
   // far right of the 發行日期 row and says only 「更新串流」.
+  // Jing, 2026-12-14: 儲存 is icon-only (bookmark logo, no text),
+  // directly BELOW the 更新串流 button. It is absolutely positioned
+  // in the empty right-hand space of the next row, so 發行日期 / 番號 /
+  // 女優 / 類型 text layout never shifts or squeezes for it.
   $('pMeta').innerHTML = rows.map(([k, val], i) => i === 0
-    ? `<dt>${k}</dt><dd class="release-row"><span>${val}</span><button id="singleRefreshBtn" class="btn single-refresh-btn" type="button">更新串流</button></dd>`
+    ? `<dt>${k}</dt><dd class="release-row"><span>${val}</span><span class="release-actions"><button id="singleRefreshBtn" class="btn single-refresh-btn" type="button">更新串流</button><button id="saveBtn" class="save-btn" type="button" aria-label="儲存" title="儲存"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button></span></dd>`
     : `<dt>${k}</dt><dd>${val}</dd>`).join('');
   $('singleRefreshBtn').addEventListener('click', (e) => { e.stopPropagation(); if (current) refreshSingleStream(current); });
+  $('saveBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!current) return;
+    if (savedSet.has(current.code)) savedSet.delete(current.code); else savedSet.add(current.code);
+    saveSaved(); updateSaveBtn();
+  });
+  updateSaveBtn();
   // One merged, de-duplicated, clickable chip row (Jing, 2026-12-13):
   // the MissAV genres and the Jable tags overlap heavily, so the same
   // tag used to appear twice (e.g. 角色劇情 in both rows). Merge by
@@ -605,6 +643,14 @@ function openVideo(code, opts = {}) {
   loadStream(v);
 }
 
+function updateSaveBtn() {
+  const b = $('saveBtn');
+  if (!b) return;
+  const on = !!(current && savedSet.has(current.code));
+  b.classList.toggle('on', on);
+  b.setAttribute('aria-label', on ? '取消儲存' : '儲存');
+  b.title = on ? '取消儲存' : '儲存';
+}
 function updateWatchedBtn() {
   $('watchedBtn').textContent = current && watchedSet.has(current.code) ? '標記為未看' : '標記為已看';
 }
@@ -836,10 +882,10 @@ function loadStream(v) {
 // sends Access-Control-Allow-Origin: *) and unpack the packed player
 // script, exactly like scripts/sync.mjs does on the server.
 const noStreamText = $('noStreamText'), retryStreamBtn = $('retryStreamBtn');
-function fetchWithTimeout(url, ms) {
+function fetchWithTimeout(url, ms, opts) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
-  return fetch(url, { signal: c.signal }).finally(() => clearTimeout(t));
+  return fetch(url, { ...(opts || {}), signal: c.signal }).finally(() => clearTimeout(t));
 }
 function unpackPacked(src) {
   const m = src.match(/eval\(function\(p,a,c,k,e,d\)\{[\s\S]*?\}\('((?:[^'\\]|\\.)*)',(\d+),(\d+),'((?:[^'\\]|\\.)*)'\.split\('\|'\)/);
@@ -932,10 +978,9 @@ function attachStream(url, v) {
 // retry button just re-attached the same dead URL).
 // jable.tv sends no CORS headers, so its detail page cannot be fetched
 // directly from this site. BUT a CORS proxy that returns
-// Access-Control-Allow-Origin can fetch it for us: verified live
-// 2026-12-14, https://cors.eu.org/<encoded jable detail URL> returns
-// the full detail page (with var hlsUrl = '…m3u8') and ACAO *, and the
-// minted playlist answers #EXTM3U (MUDR-353, EBWH-384 tested). That is
+// Access-Control-Allow-Origin can fetch it for us (proxy.cors.dev,
+// verified live 2026-12-14 — see fetchJableViaProxy; the earlier
+// cors.eu.org route rate-limited Jing's phone the same day). That is
 // what makes the per-video 「更新串流」 button real: one
 // proxied fetch of THIS video's detail page mints a fresh ~3h token,
 // no waiting for the hourly sync. Fallbacks, in order: the newest
@@ -964,28 +1009,65 @@ function jableDetailUrl(v) {
     ? v.source_url
     : `https://jable.tv/videos/${detailSlug(v).replace(/-(chinese|english)-subtitle$/, '')}/`;
 }
-// Fetch a Jable page through the CORS proxy (see above). cors.eu.org
-// occasionally returns a Cloudflare 403 challenge page instead of the
-// page (seen 2026-12-14); a retry usually lands on a clean egress, so
-// try up to 3 times. Returns the HTML, or null.
+// Fetch a Jable page through a CORS proxy. cors.eu.org worked on
+// 2026-12-14 morning, then started returning 429 / Cloudflare
+// challenge pages — Jing's phone showed 留言載入失敗 the same day.
+// Verified live 2026-12-14: https://proxy.cors.dev/<jable url>
+// returns the full detail page (comment-list + hlsUrl) with
+// Access-Control-Allow-Origin echoing our origin, no key needed.
+// Try proxy.cors.dev first, cors.eu.org as fallback, and VALIDATE
+// the body (a challenge/rate-limit page is HTTP 200/429 HTML that
+// must not be mistaken for the detail page).
 const proxyInFlight = new Map(); // url -> Promise, so opening a video
 // (comments + stream refresh both want the detail page) fetches it once.
 const proxyCache = new Map(); // url -> { html, at }, 2 minutes: the two
 // fetches are seconds apart, and a stream token minted <2 min ago is
 // still fresh (~3h life).
+function looksLikeJablePage(html) {
+  return !!html && html.length > 500
+    && (html.includes('comment-list') || html.includes('hlsUrl') || html.includes('Jable.TV'))
+    && !/Just a moment|rate limited|challenge-platform/i.test(html.slice(0, 2000));
+}
 function fetchJableViaProxy(url) {
   const hit = proxyCache.get(url);
   if (hit && Date.now() - hit.at < 120000) return Promise.resolve(hit.html);
   if (proxyInFlight.has(url)) return proxyInFlight.get(url);
+  // proxy.cors.dev egress is intermittently Cloudflare-403'd by
+  // Jable (EBWH-391 failed 6/6 one minute, 200 the next), so retry
+  // it, try the jp mirror, then cors.eu.org, then Firecrawl's
+  // keyless scrape (verified 2026-12-14: returns detail HTML with
+  // comment-list and ACAO *; scripts are stripped, so it serves
+  // comments even when it cannot mint a stream token).
+  const jpUrl = url.replace('https://jable.tv/', 'https://jp.jable.tv/');
+  const attempts = [
+    'https://proxy.cors.dev/' + url,
+    'https://proxy.cors.dev/' + jpUrl,
+    'https://proxy.cors.dev/' + url,
+    'https://cors.eu.org/' + encodeURIComponent(url),
+  ];
   const p = (async () => {
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (const proxied of attempts) {
       try {
-        const r = await fetchWithTimeout('https://cors.eu.org/' + encodeURIComponent(url), 20000);
-        if (!r.ok) continue;
-        const html = await r.text();
-        if (html && html.length > 500) { proxyCache.set(url, { html, at: Date.now() }); return html; }
-      } catch (e) { /* retry */ }
+        const r = await fetchWithTimeout(proxied, 20000);
+        if (r.ok) {
+          const html = await r.text();
+          if (looksLikeJablePage(html)) { proxyCache.set(url, { html, at: Date.now() }); return html; }
+        }
+      } catch (e) { /* next proxy */ }
+      await new Promise((res) => setTimeout(res, 700));
     }
+    try {
+      const r = await fetchWithTimeout('https://api.firecrawl.dev/v2/scrape', 30000, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, formats: ['html'] }),
+      });
+      if (r.ok) {
+        const j = await r.json();
+        const html = j && j.data && j.data.html;
+        if (looksLikeJablePage(html)) { proxyCache.set(url, { html, at: Date.now() }); return html; }
+      }
+    } catch (e) { /* no comments this time: honest failure + retry */ }
     return null;
   })();
   proxyInFlight.set(url, p);
@@ -2111,6 +2193,72 @@ grid.addEventListener('pointerover', (e) => {
 // Block the system long-press menu on covers so it never appears.
 grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
 
+
+// ---------- Long-press peek (Jing, 2026-12-14) ----------
+// Long-press a card: preview the detail screen you'd get by tapping
+// into it (player frame / title / meta / tags), release to return to
+// the list exactly where you were — no navigation, no history entry,
+// list position and filters untouched. Short tap on the cover still
+// plays the in-place preview; tap again / tap body still opens the
+// full player. The peek overlay is pointer-events:none, so the
+// release is always seen and always restores the list.
+let peekTimer = null, peekState = null;
+function peekHTML(v) {
+  const code = displayCode(v);
+  const rows = [
+    ['發行日期', esc(v.release_date || '—')],
+    ['番號', esc(code)],
+    ['女優', esc((v.actresses || []).join('、') || '—')],
+    ['類型', esc((v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').join('、') || '—')],
+  ];
+  const tags = [...new Set([...(v.genres || []), ...jableTagsOf(v)])]
+    .filter((t) => t !== '中文字幕' && t !== '英文字幕');
+  return `<div class="player-card">
+    <div class="player-head"><span class="back-btn">← 返回</span><span class="player-code">${esc(code)}</span><span class="player-dur">${v.duration_sec ? fmtDur(v.duration_sec) : ''}</span></div>
+    <div class="video-wrap peek-video">${v.cover_url ? `<img src="${esc(v.cover_url)}" alt="">` : ''}</div>
+    <div class="meta"><h2>${esc(titleOf(v))}</h2>
+    <dl>${rows.map(([k, val], i) => i === 0
+      ? `<dt>${k}</dt><dd class="release-row"><span>${val}</span><span class="release-actions"><span class="btn single-refresh-btn">更新串流</span><span class="save-btn${savedSet.has(v.code) ? ' on' : ''}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></span></span></dd>`
+      : `<dt>${k}</dt><dd>${val}</dd>`).join('')}</dl>
+    <div class="chips">${tags.map((t) => `<span class="chip">${esc(t)}</span>`).join('')}</div>
+    <div class="comments"><h3>留言</h3></div></div></div>`;
+}
+function showPeek(code) {
+  const v = videos.find((x) => x.code === code);
+  const el = $('peekOverlay');
+  if (!v || !el) return;
+  el.innerHTML = peekHTML(v);
+  el.hidden = false;
+  document.body.style.overflow = 'hidden';
+  if (peekState) peekState.shown = true;
+}
+function hidePeek() {
+  clearTimeout(peekTimer); peekTimer = null;
+  const el = $('peekOverlay');
+  if (el && !el.hidden) {
+    el.hidden = true;
+    el.innerHTML = '';
+    if (overlay.hidden) document.body.style.overflow = '';
+    suppressClickUntil = Date.now() + 500; // release must not become a tap
+  }
+  peekState = null;
+}
+grid.addEventListener('pointerdown', (e) => {
+  if (!overlay.hidden) return;
+  const card = e.target.closest('.card');
+  if (!card) return;
+  hidePeek();
+  peekState = { code: card.dataset.code, x: e.clientX, y: e.clientY, shown: false };
+  peekTimer = setTimeout(() => { if (peekState) showPeek(peekState.code); }, 450);
+});
+window.addEventListener('pointermove', (e) => {
+  if (!peekState || peekState.shown) return;
+  if (Math.hypot(e.clientX - peekState.x, e.clientY - peekState.y) > 12) hidePeek(); // scrolling, not long-press
+}, { passive: true });
+window.addEventListener('pointerup', hidePeek);
+window.addEventListener('pointercancel', hidePeek);
+window.addEventListener('blur', hidePeek);
+
 // ---------- Grid wiring ----------
 // First tap on a cover plays the preview in place; a second tap on the
 // previewing card (or a tap on its body) opens the full player.
@@ -2136,11 +2284,12 @@ $('collapseFilterBtn').addEventListener('click', () => { filterPanel.hidden = tr
 // filter change, when renderActiveFilters runs with new selections).
 $('selectedPopClose').addEventListener('click', () => { selectedPopClosed = true; $('activeFilters').hidden = true; });
 document.querySelectorAll('#watchedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.watched = b.dataset.v; syncPanel(); applyFilters(); }));
+document.querySelectorAll('#savedSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.saved = b.dataset.v; syncPanel(); applyFilters(); }));
 document.querySelectorAll('#durSeg .seg-btn').forEach((b) => b.addEventListener('click', () => { filters.dur = b.dataset.v; syncPanel(); applyFilters(); }));
 sortSelect.addEventListener('change', () => { filters.sort = sortSelect.value; applyFilters(); });
 $('clearFiltersBtn').addEventListener('click', () => {
   filters.jtags = new Set(); filters.actress = '';
-  filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
+  filters.watched = 'all'; filters.saved = 'all'; filters.dur = 'all'; filters.sort = 'updated'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   syncPanel(); applyFilters();
 });
 
@@ -2264,7 +2413,7 @@ async function fetchJsonWithRetry(url, tries = 2) {
     }
   }
 }
-const byNew = (a, b) => (b.release_date || '').localeCompare(a.release_date || '');
+const byNew = bySeq; // catalog order = Jable 最近更新 order
 async function loadCatalog() {
   // Load BOTH sections (each into its own catalog, never mixed). Each
   // part renders as soon as it arrives; a failed part is retried once
@@ -2320,10 +2469,11 @@ function switchSection(next) {
   try { localStorage.setItem(LS_SECTION, section); } catch (e) { /* ignore */ }
   watchedSet = watchedStore[section];
   progressMap = progressStore[section];
+  savedSet = savedStore[section];
   videos = catalogs[section] || [];
   manifestUpdated = manifestUpdatedBy[section];
   filters.jtags = new Set(); filters.actress = '';
-  filters.watched = 'all'; filters.dur = 'all'; filters.sort = 'new'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
+  filters.watched = 'all'; filters.saved = 'all'; filters.dur = 'all'; filters.sort = 'updated'; filters.q = ''; searchInput.value = ''; syncClearSearchBtn();
   document.querySelectorAll('#sectionSeg .seg-btn').forEach((b) => {
     const on = b.dataset.section === section;
     b.classList.toggle('on', on);

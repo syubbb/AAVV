@@ -115,7 +115,7 @@ function relTimeToDate(html) {
 // 10musume codes like "010521-001-1pon", "fc2-491887", "n0495".
 function parseListing(html) {
   const out = [];
-  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-z0-9][a-z0-9\-_]*)\/"[^>]*>([\s\S]*?)<\/a>/g;
+  const re = /<a href="https:\/\/jable\.tv\/videos\/([a-zA-Z0-9][a-zA-Z0-9\-_]*)\/"[^>]*>([\s\S]*?)<\/a>/g;
   let m;
   while ((m = re.exec(html))) {
     const slug = m[1];
@@ -123,7 +123,7 @@ function parseListing(html) {
     if (!inner.includes('data-src')) continue; // title link, not the card
     const cover = inner.match(/data-src="(https:\/\/[^"]+)"/);
     const dur = inner.match(/<span class="label">(\d+:\d+:\d+)<\/span>/);
-    out.push({ slug, code: slug.toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null });
+    out.push({ slug, code: slug.toUpperCase(), cover_thumb: cover ? cover[1] : null, duration_text: dur ? dur[1] : null, pos: out.length });
   }
   const byCode = new Map();
   for (const c of out) if (!byCode.has(c.code)) byCode.set(c.code, c);
@@ -200,8 +200,14 @@ function parseDetail(html, slug) {
   };
 }
 
+// Jable 無碼解放「最近更新」 order: jable_seq = category total −
+// listing position, descending = Jable order (see sync-jable.mjs).
 function sortVideos(videos) {
   return videos.sort((a, b) => {
+    const sa = a.jable_seq, sb = b.jable_seq;
+    if (sa != null && sb != null) return sb - sa;
+    if (sa != null) return -1;
+    if (sb != null) return 1;
     if (a.release_date && b.release_date) return b.release_date.localeCompare(a.release_date);
     if (a.release_date) return -1;
     if (b.release_date) return 1;
@@ -234,6 +240,7 @@ async function main() {
   // is the last one; 404 / empty pages end the scan after a retry).
   const seen = new Set();
   const cards = [];
+  let listingTotal = null;
   let totalPages = 0;
   let page = 1;
   for (;;) {
@@ -242,6 +249,9 @@ async function main() {
     let html;
     try { html = await fetchText(url); } catch (e) { console.log(`page ${page} failed: ${e.message}`); break; }
     const list = parseListing(html);
+    const cm = html.match(/(\d[\d,]*)\s*部影片/);
+    if (cm) listingTotal = Number(cm[1].replace(/,/g, ''));
+    for (const c of list) c.jable_seq = listingTotal != null ? listingTotal - ((page - 1) * 24 + (c.pos || 0)) : null;
     console.log(`page ${page}: ${list.length} cards`);
     totalPages = page;
     for (const c of list) {
@@ -290,6 +300,7 @@ async function main() {
     if (zhRec && zhFresh && !isAd(zhRec) && (zhRec.jcats || []).includes('無碼解放')) {
       const prev = prevByCode.get(c.code);
       const rec = { ...zhRec };
+      if (c.jable_seq != null) rec.jable_seq = c.jable_seq; // EN order, not ZH
       if (prev) { rec.watched = prev.watched; rec.progress_sec = prev.progress_sec; }
       else { rec.watched = rec.watched || false; rec.progress_sec = rec.progress_sec || 0; }
       byCode.set(c.code, rec);
@@ -308,6 +319,7 @@ async function main() {
       try {
         const html = await fetchText(`${BASE}/videos/${card.slug}/`);
         const d = parseDetail(html, card.slug);
+        if (card.jable_seq != null) d.jable_seq = card.jable_seq;
         d.duration_sec = hmsToSec(card.duration_text);
         if (!d.cover_url && card.cover_thumb) d.cover_url = card.cover_thumb;
         // Ad videos ([廣告] titles) are never collected (2026-12-13).
