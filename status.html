@@ -2,33 +2,75 @@
 <html lang="zh-Hant">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AAVV 串流更新紀錄</title>
+<title>AAVV 串流狀態</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#10151c;color:#edf2f8;font:16px/1.65 system-ui,sans-serif}main{max-width:620px;margin:10vh auto;padding:24px}header{letter-spacing:.14em;color:#81dcc8;font-weight:700}h1{font-size:28px;margin:.4em 0}p{color:#b4c3d2}section{background:#19232e;padding:18px 22px;border-radius:16px;margin:24px 0}div{display:flex;justify-content:space-between;gap:12px;padding:12px 0}div+div{border-top:1px solid #31404e}a{color:#81dcc8}b{font-variant-numeric:tabular-nums}small{color:#b4c3d2}
+*{box-sizing:border-box}body{margin:0;background:#10151c;color:#edf2f8;font:16px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:700px;margin:6vh auto;padding:clamp(16px,4vw,32px)}header{letter-spacing:.14em;color:#81dcc8;font-weight:700}h1{font-size:28px;margin:.45em 0 0}p,small,th{color:#b4c3d2}p{font-size:14px;margin:6px 0 20px}section{background:#19232e;border-radius:16px;padding:6px 18px;margin:16px 0}table{width:100%;border-collapse:collapse;text-align:right;font-size:clamp(13px,3.7vw,16px)}th,td{font-weight:500;padding:12px 0}th:first-child{text-align:left}tr+tr,tbody{border-top:1px solid #31404e}td:nth-child(2),strong{font-weight:700}a{color:#81dcc8}aside{display:flex;gap:12px}aside section{flex:1;padding:14px;margin:0;background:#271f28;color:#ffa6a5}aside section+section{color:#ffd18a;background:#29251f}strong{display:block;font-size:clamp(28px,8vw,40px)}label,small{font-size:14px}select{background:#19232e;color:#edf2f8;border:1px solid #526276;border-radius:8px;padding:7px;font:inherit}footer{margin-top:20px}#notice{color:#ffd18a}
 </style>
 <main>
 <header>AAVV　/　同步紀錄</header>
-<h1 id="title">正在讀取發布紀錄…</h1>
+<h1>串流到期狀態</h1>
+<p id="notice" role="status">正在讀取資料…</p>
+<div hidden id="stats">
 <p id="time"></p>
-<section hidden id="stats">
-<div>本批續期成功 / 嘗試<b id="count"></b></div>
-<div>中文字幕未到期 / 總數<b id="zh"></b></div>
-<div>無碼區未到期 / 總數<b id="en"></b></div>
+<aside>
+<section>已到期<strong id="expired"></strong></section>
+<section>快到期<strong id="soon"></strong></section>
+</aside>
+<section>
+<table>
+<thead><tr><th>狀態</th><th>全站</th><th>中文字幕</th><th>無碼區</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
 </section>
-<small>以上為該批更新時的網址期限統計，實際播放仍受來源站影響。每小時第 41 分排程更新，次小時第 11 分補查。GitHub 可能延後執行。</small>
-<p><a href="https://github.com/syubbb/AAVV/actions/workflows/jable-sync-loop.yml">查看 GitHub 執行紀錄 ↗</a></p>
+<label>快到期範圍　<select id="window"><option value="30">未來 30 分鐘</option><option value="60" selected>未來 60 分鐘</option><option value="90">未來 90 分鐘</option></select></label>
+<p>快到期只計算尚未到期的影片。全站按來源頁去重，同一部影片取較晚的到期時間。缺少網址或期限的影片列為未知。</p>
+<h2 style="font-size:18px">最近一批更新</h2>
+<p id="batch"></p>
+</div>
+<small>每分鐘依已發布的網址期限重算。實際播放仍受來源站影響。每小時第 41 分排程更新，次小時第 11 分補查。</small>
+<footer><a href="https://github.com/syubbb/AAVV/actions/workflows/jable-sync-loop.yml">查看 GitHub 執行紀錄 ↗</a></footer>
 </main>
 <script type="module">
-const show=(id,text)=>document.getElementById(id).textContent=text;
-try{
- const data=await fetch('data/stream-status.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.json());
- const age=Math.floor((Date.now()-Date.parse(data.updated))/60000);
- show('title',age>100?'超過 100 分鐘未收到新資料':data.throttled?'本批更新受到來源站限流':'最近一次發布的串流資料');
- show('time',new Date(data.updated).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+'（台灣時間）'+(data.probe?' · 測試批次':''));
- const pair=(a,b)=>[a,b].map(n=>n.toLocaleString('zh-TW')).join(' / ');
- show('count',pair(data.renewed,data.attempted));
- for(const k of ['zh','en'])show(k,pair(data[k].unexpired,data[k].total));
- document.getElementById('stats').hidden=false;
-}catch{show('title','無法讀取紀錄，請查看 GitHub 執行狀態')}
+const el=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString('zh-TW');
+const taipei=t=>new Date(t).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'});
+let data;
+function totals(times,now,limit){
+ let expired=0,soon=0,unknown=0;
+ for(const t of times){
+   if(!t) unknown++;
+   else if(t<=now) expired++;
+   else if(t<=limit) soon++;
+ }
+ return [expired,soon,times.length-expired-unknown,unknown,times.length];
+}
+function render(){
+ if(!data)return;
+ const time=Date.now(),now=Math.floor(time/1000);
+ const limit=now+Number(el('window').value)*60;
+ const counts=[data.all,data.zh,data.en].map(list=>totals(list,now,limit));
+ el('expired').textContent=fmt(counts[0][0]);
+ el('soon').textContent=fmt(counts[0][1]);
+ el('rows').innerHTML=['已到期','快到期','未到期（含快到期）','未知','總部數'].map((name,i)=>
+   '<tr><th>'+name+'</th>'+counts.map(c=>'<td>'+fmt(c[i])+'</td>').join('')+'</tr>').join('');
+ el('time').textContent='台灣時間 '+taipei(time)+' · 每分鐘重算';
+ const s=data.status;
+ el('batch').textContent=taipei(s.updated)+' · 續期成功 '+fmt(s.renewed)+' / 嘗試 '+fmt(s.attempted)+(s.probe?' · 測試批次':'');
+ el('notice').textContent=time-Date.parse(s.updated)>6000000?'超過 100 分鐘未收到新資料':s.throttled?'本批更新受到來源站限流':'';
+ el('stats').hidden=false;
+}
+async function refresh(){
+ render();
+ try{
+   const r=await fetch('data/expiry.json?t='+Date.now(),{cache:'no-store'});
+   if(!r.ok)throw Error();
+   data=await r.json();
+   render();
+ }catch{el('notice').textContent=data?'暫時無法更新，沿用上次資料':'無法讀取紀錄，請查看 GitHub 執行狀態'}
+}
+el('window').onchange=render;
+setInterval(refresh,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+refresh();
 </script>
 </html>
