@@ -74,7 +74,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchText(url, tries = IN_GHA ? 2 : 3) {
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
       if (res.status === 429) {
         const backoffSec = (IN_GHA ? 5 : 20) * (i + 1);
         console.log(`429 ${url} — backing off ${backoffSec}s`);
@@ -159,7 +159,7 @@ function parseDetail(html, slug) {
   const streamUrl = hls ? hls[1] : null;
   let streamExpiresAt = null;
   if (streamUrl) {
-    const em = streamUrl.match(/\/hls\/[^/]+\/(\d{10})\//);
+    const em = streamUrl.match(/[?&]expires=(\d{10})\b/) || streamUrl.match(/\/hls\/[^/]+\/(\d{10})\//);
     if (em) streamExpiresAt = Number(em[1]);
   }
   const tagBlock = html.match(/<h5 class="tags h6-md">([\s\S]*?)<\/h5>/);
@@ -292,12 +292,13 @@ async function main() {
   // Ads are never kept (2026-12-13).
   if (!CLEAN) {
     for (const v of prevEn) {
-      if (v.source === 'jable' && !isAd(v) && !seen.has(v.code)) byCode.set(v.code, v);
+      if (v.source === 'jable' && !isAd(v)) byCode.set(v.code, v);
     }
   }
   const keptStale = byCode.size;
   for (const c of cards) {
     if (!ADD_NEW && !prevByCode.has(c.code) && !zhByCode.has(c.code)) continue;
+    if (process.env.DISCOVER_ONLY && prevByCode.has(c.code)) continue;
     const zhRec = zhByCode.get(c.code);
     // Only copy the ZH record if its stream token is still fresh.
     // The ZH back-catalog cycle takes ~10h to revisit a video, far
@@ -343,7 +344,7 @@ async function main() {
         if (isAd(d)) { skippedAd++; done++; continue; }
         // Section check: the detail page itself must list 無碼解放.
         if (!d.jcats.includes('無碼解放') && !d.genres.includes('無碼解放')) { skippedNotUnc++; done++; continue; }
-        if (!d.stream_url) noStream++;
+        if (!d.stream_url || !(d.stream_expires_at > Date.now()/1000 + 3600)) { noStream++; continue; }
         const prev = prevByCode.get(d.code);
         if (prev) { d.watched = prev.watched; d.progress_sec = prev.progress_sec; refreshed++; }
         else { d.watched = false; d.progress_sec = 0; added++; }
@@ -360,6 +361,8 @@ async function main() {
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
+  if (process.env.DISCOVER_ONLY && (failed || noStream || cards.length < 100)) throw Error('Incomplete daily discovery');
+  if (failed || noStream) console.warn("Keeping previous records for unavailable streams");
   const videos = sortVideos([...byCode.values()]);
   writeFileSync(EN_DATA, JSON.stringify(videos) + '\n', 'utf8');
   shardCatalog(videos);

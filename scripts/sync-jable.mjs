@@ -109,7 +109,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchText(url, tries = IN_GHA ? 2 : 3) {
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
       // Jable rate-limits (429) when too many requests arrive at once:
       // back off hard instead of burning all retries in seconds.
       // In Actions the runner IP is throttled regardless, so fail fast
@@ -254,7 +254,7 @@ function parseDetail(html, slug) {
   const streamUrl = hls ? hls[1] : null;
   let streamExpiresAt = null;
   if (streamUrl) {
-    const em = streamUrl.match(/\/hls\/[^/]+\/(\d{10})\//);
+    const em = streamUrl.match(/[?&]expires=(\d{10})\b/) || streamUrl.match(/\/hls\/[^/]+\/(\d{10})\//);
     if (em) streamExpiresAt = Number(em[1]);
   }
   // Per-video categories + tags live in <h5 class="tags h6-md">.
@@ -427,12 +427,14 @@ async function main() {
   for (const c of prevPending) {
     if (!c || !c.slug || seen.has(c.slug)) continue;
     const existing = byCode.get(c.slug);
+    if (existing && process.env.DISCOVER_ONLY) continue;
     if (existing && existing.stream_url && (existing.stream_expires_at || 0) * 1000 > Date.now() + 90 * 60 * 1000) continue;
     if (!ADD_NEW && !existing) { keptPending.push(c); continue; }
     seen.add(c.slug);
     toDetail.push(c);
   }
   if (prevPending.length) console.log(`pending slugs from earlier runs: ${prevPending.length} (retrying ${toDetail.length}, holding ${keptPending.length} for ADD_NEW run)`);
+  let listed = 0;
   let lastPageCards = -1;
   let emptyStreak = 0; // consecutive double-empty listing pages. A single
   // empty page is usually a transient rate-limit/challenge window (page
@@ -469,6 +471,7 @@ async function main() {
         cards = retry;
       } catch (e) { console.log(`page ${page} retry failed: ${e.message}`); continue; }
     }
+    listed += cards.length;
     emptyStreak = 0;
     for (const c of cards) {
       if (listingTotal != null) seqBySlug.set(c.slug, listingTotal - ((page - 1) * 24 + (c.pos || 0)));
@@ -477,6 +480,7 @@ async function main() {
       if (seen.has(c.slug)) continue;
       seen.add(c.slug);
       const existing = byCode.get(c.slug);
+    if (existing && process.env.DISCOVER_ONLY) continue;
       if (!ADD_NEW && !existing) continue; // hourly stream-refresh run: no new videos
       if (FORCE) { toDetail.push(c); continue; }
       if (!existing || existing.source !== 'jable') toDetail.push(c);
@@ -497,6 +501,7 @@ async function main() {
     }
     await sleep(700);
   }
+  if (!listed) throw Error('Empty listing');
   console.log(`detail fetches queued: ${toDetail.length} (cap ${MAX_DETAIL}); last page cards: ${lastPageCards}`);
 
   let done = 0, failed = 0, skippedNoZh = 0, skippedAd = 0, noStream = 0;
@@ -530,7 +535,7 @@ async function main() {
         // trust the detail page, not the listing). jcats only — genres
         // used to be injected with 中文字幕, which defeated this check.
         if (!d.jcats.includes('中文字幕')) { skippedNoZh++; done++; continue; }
-        if (!d.stream_url) noStream++;
+        if (!d.stream_url || !(d.stream_expires_at > Date.now()/1000 + 3600)) { noStream++; continue; }
         fetched.push(d);
         done++;
       } catch (e) {
@@ -545,6 +550,7 @@ async function main() {
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
+  if (process.env.DISCOVER_ONLY && (failed || noStream || overflow.length)) throw Error('Incomplete daily discovery');
   // Journal: every fetched Jable record is appended (dedup by code) so
   // a later REMERGE can restore Jable records wiped by a concurrent
   // writer (verify-zh.mjs writes its start-of-run snapshot at the end).
@@ -610,4 +616,4 @@ import { pathToFileURL } from 'node:url';
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((e) => { console.error(e); process.exit(1); });
 }
-export { parseDetail, parseListing, relTimeToDate };
+export { fetchText, parseDetail, parseListing, relTimeToDate };

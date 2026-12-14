@@ -1,71 +1,84 @@
-# Self-perpetuating stream sync (Jing, 2026-12-14).
-# GitHub schedule events never fired for this repo (0 schedule runs
-# across :15/:37/:23/:41, renames, re-enable, permissions fixes),
-# while push and workflow_dispatch runs work. So this workflow does
-# not rely on schedule: one run refreshes streams every hour for
-# ~5.5 hours, then dispatches itself again (workflow_dispatch via
-# GITHUB_TOKEN is exempt from the recursion guard), forming a chain
-# that keeps GitHub updating streams on its own. The schedule below
-# is kept only as a backup starter if the chain ever breaks.
-# New videos: once per day, in the first run at or after 18:00 Asia/Taipei,
-# (10:00 UTC), tracked by data/add-new-state.txt; other runs refresh streams only.
-name: Jable stream sync loop
-
+name: Jable hourly refresh
 on:
-  workflow_dispatch:
   schedule:
     - cron: '41 * * * *'
+    - cron: '11 * * * *'
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: Test six renewals and Pages publication
+        type: boolean
+        default: false
 
 concurrency:
   group: jable-sync-loop
   cancel-in-progress: false
-
 permissions:
   contents: write
   actions: write
-
 jobs:
-  loop:
+  refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - name: Hourly stream refresh loop (6 rounds)
+          node-version: '24'
+      - name: Skip duplicate attempts in the same hourly slot
+        id: slot
+        run: |
+          slot=$(( ($(date +%s) - 2460) / 3600 ))
+          if [[ "${{ github.event_name }}" == schedule && "$(cat data/refresh-slot.txt 2>/dev/null || :)" == "$slot" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "slot=$slot" >> "$GITHUB_OUTPUT"
+      - name: Renew expiring links
+        id: renew
+        if: steps.slot.outputs.skip != 'true'
+        env:
+          PROBE: ${{ inputs.probe }}
+        run: node scripts/refresh-streams.mjs
+      - name: Discover releases once after 18:00 Taipei
+        if: steps.slot.outputs.skip != 'true' && !inputs.probe
+        id: daily
+        timeout-minutes: 10
+        env:
+          ADD_NEW: '1'
+          DISCOVER_ONLY: '1'
+          MAX_DETAIL: '100'
+        run: |
+          today=$(date -u +%F)
+          if [[ $(date -u +%H) -ge 10 && "$(cat data/add-new-state.txt 2>/dev/null || :)" != "$today" ]]; then
+            START_PAGE=1 PAGES=5 node scripts/sync-jable.mjs
+            PAGES=0 node scripts/sync-jable-uncensored.mjs
+            echo "$today" > data/add-new-state.txt
+          fi
+      - name: Publish and verify the live Pages copy
+        if: "!cancelled() && steps.renew.outcome == 'success'"
         env:
           GH_TOKEN: ${{ github.token }}
+          PROBE: ${{ inputs.probe }}
         run: |
+          set -euo pipefail
+          jq -e --arg id "$GITHUB_RUN_ID" '.run == $id' data/stream-status.json
+          if [[ "$PROBE" != true ]]; then echo '${{ steps.slot.outputs.slot }}' > data/refresh-slot.txt; fi
           git config user.name "aavv-sync"
           git config user.email "aavv-sync@users.noreply.github.com"
-          for round in 1 2 3 4 5 6; do
-            echo "=== round $round $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
-            hour_utc=$(date -u +%H)
-            today_utc=$(date -u +%F)
-            last_add=$(cat data/add-new-state.txt 2>/dev/null || echo "")
-            if [ "$hour_utc" -ge 10 ] && [ "$last_add" != "$today_utc" ]; then
-              ADD_NEW=1
-              echo "$today_utc" > data/add-new-state.txt
-            else
-              ADD_NEW=0
+          git add data
+          git commit -m "Refresh streams $(date -u +%FT%RZ)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh workflow run pages.yml --ref main
+          for n in {1..30}; do
+            sleep 10
+            if curl -fsSL --max-time 6 "https://syubbb.github.io/AAVV/data/stream-status.json?run=$GITHUB_RUN_ID&n=$n" | cmp - data/stream-status.json; then
+              echo "Pages verified for $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+              jq -e '.throttled == false and (.attempted == 0 or .renewed * 2 >= .attempted)' data/stream-status.json
+              exit 0
             fi
-            export ADD_NEW
-            START_PAGE=1 PAGES=30 MAX_DETAIL=800 CONCURRENCY=6 node scripts/sync-jable.mjs || echo "hot sync failed round $round"
-            PAGES=90 MAX_DETAIL=2400 CONCURRENCY=6 node scripts/sync-jable.mjs || echo "back sync failed round $round"
-            PAGES=0 MAX_DETAIL=1000 CONCURRENCY=6 node scripts/sync-jable-uncensored.mjs || echo "uncensored sync failed round $round"
-            git add data/videos.json data/sync-state.json data/manifest.json data/parts/ data/jable-sync-state.json data/jable-journal.json data/en-videos.json data/en-manifest.json data/en-parts/ data/en-sync-state.json data/add-new-state.txt || true
-            if git diff --cached --quiet; then
-              echo "no changes round $round"
-            else
-              git commit -m "Jable sync: $(date -u +%Y-%m-%dT%H:%M)"
-              git pull --rebase origin main || true
-              git push || echo "push failed round $round"
-            fi
-            if [ "$round" != "6" ]; then sleep 3300; fi
           done
-      - name: Dispatch next loop run
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run jable-sync-loop.yml --ref main || echo "self-dispatch failed"
+          echo "::error::Pages did not publish this run"
+          exit 1

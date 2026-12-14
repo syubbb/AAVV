@@ -1292,7 +1292,8 @@ function attachStream(url, v) {
 // (100 videos per part, same order as the files).
 const PART_SIZE = 100;
 function streamExpired(v) {
-  return v.stream_expires_at ? v.stream_expires_at * 1000 < Date.now() + 60 * 1000 : false;
+  const expiry = v.stream_expires_at || streamExpiryOf(v.stream_url);
+  return expiry ? expiry * 1000 < Date.now() + 60 * 1000 : false;
 }
 function extractJableStream(html) {
   const m = html.match(/var hlsUrl = '(https:\/\/[^']+\.m3u8)'/);
@@ -1301,7 +1302,7 @@ function extractJableStream(html) {
   return any ? any[0] : null;
 }
 function streamExpiryOf(url) {
-  const m = String(url).match(/\/hls\/[^/]+\/(\d{9,})\//);
+  const m = String(url).match(/[?&]expires=(\d{10})\b/) || String(url).match(/\/hls\/[^/]+\/(\d{9,})\//);
   return m ? Number(m[1]) : null;
 }
 function jableDetailUrl(v) {
