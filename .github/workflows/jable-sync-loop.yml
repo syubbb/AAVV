@@ -9,6 +9,10 @@ on:
         description: Test six renewals and Pages publication
         type: boolean
         default: false
+    chain:
+      description: Dispatch the next hourly refresh when this run ends
+      type: boolean
+      default: false
 
 concurrency:
   group: jable-sync-loop
@@ -84,3 +88,34 @@ jobs:
           done
           echo "::error::Pages did not publish this run"
           exit 1
+
+      continue:
+    needs: refresh
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.chain) && (!inputs.probe || inputs.chain) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Dispatch the next hourly refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROBE: ${{ inputs.probe }}
+          REFRESH_RESULT: ${{ needs.refresh.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$PROBE" == true ]]; then
+            sleep 5
+          else
+            now=$(date +%s)
+            hour=$((now / 3600 * 3600))
+            target=0
+            for cand in $((hour + 660)) $((hour + 2460)) $((hour + 4260)) $((hour + 6060)); do
+              minute=$((cand / 60 % 60))
+              if [[ "$REFRESH_RESULT" == success && $minute -ne 41 ]]; then continue; fi
+              if [[ $cand -gt $((now + 15)) ]]; then target=$cand; break; fi
+            done
+            echo "Next dispatch at $(date -u -d @$target +%FT%TZ) (refresh result: $REFRESH_RESULT)"
+            sleep $((target - now))
+          fi
+          gh workflow run jable-sync-loop.yml --ref main -f chain=true
+          echo "Dispatched next Jable hourly refresh" >> "$GITHUB_STEP_SUMMARY"
