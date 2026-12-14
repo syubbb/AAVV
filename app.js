@@ -84,7 +84,6 @@ const overlay = $('playerOverlay'), video = $('video'), videoWrap = $('videoWrap
   timeLabel = $('timeLabel'), jumpInput = $('jumpInput'),
   jumpBtn = $('jumpBtn'), jumpError = $('jumpError'),
   flashBack = $('flashBack'), flashFwd = $('flashFwd'),
-  playBtn = $('playBtn'), playIcon = $('playIcon'), pauseIcon = $('pauseIcon'),
   noStream = $('noStream');
 
 // Watched state + resume positions live in localStorage only, kept
@@ -1802,13 +1801,13 @@ grid.addEventListener('pointerup', (e) => {
 });
 grid.addEventListener('pointercancel', () => { listSwipeStart = null; });
 
-function setPlayIcon(playing) {
-  playIcon.style.display = playing ? 'none' : '';
-  pauseIcon.style.display = playing ? '' : 'none';
-}
+// No centre play/pause or ±10s icon buttons (Jing, 2026-12-14:
+// 我已經知道點畫面就可以了) — tapping the centre toggles play/pause,
+// tapping the left/right halves seeks ∓10s (tap zones below).
 function togglePlay() { if (video.paused) video.play().catch(() => {}); else video.pause(); }
 
-// Seek flash: below the corresponding round button, 650ms, accumulates on repeat taps.
+// Seek flash: below where the corresponding ±10 button used to be,
+// 650ms, accumulates on repeat taps.
 const flashState = { back: { sec: 0, t: null }, fwd: { sec: 0, t: null } };
 function flashSeek(side, delta) {
   const st = flashState[side];
@@ -1829,7 +1828,7 @@ function seekBy(sec) {
   pokeControls();
 }
 // Controls visibility: "tap video to show, tap outside to hide".
-// The play/pause and ±10s round buttons plus the left/right tap zones
+// The centre tap (play/pause) and the left/right tap zones (±10s)
 // are only live while the controls are shown. While hidden, a tap on the
 // video only reveals the controls — it must NOT pause or seek, otherwise
 // a stray touch moves the video. Tapping anywhere outside the video
@@ -1856,7 +1855,7 @@ function setSeekUI(ratio) {
 }
 
 video.addEventListener('play', () => {
-  setPlayIcon(true); pokeControls();
+  pokeControls();
   // Re-apply on every play: iOS rebuilds Now Playing when playback
   // starts and can drop metadata that was set before play began.
   if (current) setMediaTitle(true);
@@ -1864,7 +1863,7 @@ video.addEventListener('play', () => {
   if (current && !watchedSet.has(current.code)) { watchedSet.add(current.code); saveWatched(); updateWatchedBtn(); renderCounts(); }
 });
 video.addEventListener('playing', () => { if (current) setMediaTitle(true); });
-video.addEventListener('pause', () => { setPlayIcon(false); pokeControls();
+video.addEventListener('pause', () => { pokeControls();
   try { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused'; } catch (e) { /* ignore */ } });
 video.addEventListener('loadedmetadata', () => {
   if (video.videoWidth && video.videoHeight) videoWrap.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
@@ -1897,9 +1896,6 @@ video.addEventListener('click', () => {
 });
 videoWrap.addEventListener('mousemove', pokeControls);
 
-playBtn.addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() < suppressClickUntil) return; togglePlay(); });
-$('back10Btn').addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() < suppressClickUntil) return; seekBy(-10); });
-$('fwd10Btn').addEventListener('click', (e) => { e.stopPropagation(); if (Date.now() < suppressClickUntil) return; seekBy(10); });
 // Tap zones: same gate — a tap while the controls are hidden only
 // reveals them; only a tap while they are shown actually seeks.
 $('tapLeft').addEventListener('click', () => { if (Date.now() < suppressClickUntil) return; if (!controlsVisible) { showControls(); return; } seekBy(-10); });

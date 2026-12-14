@@ -229,19 +229,19 @@ body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--tex
 .tap-zone { position: absolute; top: 0; bottom: 0; width: 38%; z-index: 3; background: transparent; border: 0; cursor: pointer; transition: opacity .3s; }
 .tap-zone.left { left: 0; }
 .tap-zone.right { right: 0; }
-.center-controls { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; display: flex; align-items: center; gap: 16px; pointer-events: none; transition: opacity .3s; }
-@media (min-width: 640px) { .center-controls { gap: 28px; } }
-.seek-wrap { position: relative; }
-.round-btn { pointer-events: auto; position: relative; width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.4); backdrop-filter: blur(4px); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.round-btn.big { width: 80px; height: 80px; }
-@media (min-width: 640px) { .round-btn { width: 64px; height: 64px; } .round-btn.big { width: 96px; height: 96px; } }
-.seek-icon { width: 24px; height: 24px; }
-@media (min-width: 640px) { .seek-icon { width: 28px; height: 28px; } }
-.seek-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; transform: translateY(2px); pointer-events: none; }
+/* Centre icon buttons removed (Jing, 2026-12-14): tapping the centre
+   toggles play/pause, tapping the left/right halves seeks ∓10s.
+   .center-controls is now only an invisible anchor row (same span the
+   three round buttons used to occupy) so the ±10s flash text still
+   appears below where the ±10 buttons were. pointer-events none:
+   taps pass straight through to the video / tap zones. */
+.center-controls { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; width: 224px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; transition: opacity .3s; }
+@media (min-width: 640px) { .center-controls { width: 280px; } }
+.seek-wrap { position: relative; width: 56px; height: 56px; }
+@media (min-width: 640px) { .seek-wrap { width: 64px; height: 64px; } }
 .seek-flash { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 7; background: rgba(0,0,0,.6); backdrop-filter: blur(4px); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; pointer-events: none; display: flex; align-items: center; gap: 4px; }
 .seek-flash[hidden] { display: none; }
 .video-wrap.hide-controls .center-controls { opacity: 0; pointer-events: none; }
-.video-wrap.hide-controls .center-controls .round-btn { pointer-events: none; }
 .video-wrap.hide-controls .tap-zone { opacity: 0; pointer-events: none; }
 .video-wrap.hide-controls .icon-btn.fs { opacity: 0; pointer-events: none; }
 .no-stream { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #bbb; background: var(--surface); z-index: 4; padding: 20px; text-align: center; font-size: 14px; pointer-events: none; }
