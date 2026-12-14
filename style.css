@@ -14,6 +14,12 @@
   --radius: 10px;
 }
 * { box-sizing: border-box; }
+/* No double-tap zoom on phones (Jing, 2026-12-14: 手機點兩下不要放大）.
+   manipulation keeps scrolling and tapping (and pinch zoom) but drops
+   the double-tap-to-zoom gesture. Elements with their own touch-action
+   (.thumb pan-y, .seek-track / #scrollThumb none) keep theirs — class
+   selectors outrank this universal rule. */
+* { touch-action: manipulation; }
 /* We compensate scroll ourselves when pages load/unload; the
    browser's own scroll anchoring would fight it. */
 /* Native scrollbar hidden: the custom #scrollThumb replaces it,
