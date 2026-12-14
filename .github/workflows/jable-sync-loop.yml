@@ -1,0 +1,64 @@
+# Self-perpetuating stream sync (Jing, 2026-12-14).
+# GitHub schedule events never fired for this repo (0 schedule runs
+# across :15/:37/:23/:41, renames, re-enable, permissions fixes),
+# while push and workflow_dispatch runs work. So this workflow does
+# not rely on schedule: one run refreshes streams every hour for
+# ~5.5 hours, then dispatches itself again (workflow_dispatch via
+# GITHUB_TOKEN is exempt from the recursion guard), forming a chain
+# that keeps GitHub updating streams on its own. The schedule below
+# is kept only as a backup starter if the chain ever breaks.
+# New videos: only in the run whose hour is 18:00 Asia/Taipei
+# (10:00 UTC); other hours refresh streams only (ADD_NEW=0).
+name: Jable stream sync loop
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 * * * *'
+
+concurrency:
+  group: jable-sync-loop
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Hourly stream refresh loop (6 rounds)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "aavv-sync"
+          git config user.email "aavv-sync@users.noreply.github.com"
+          for round in 1 2 3 4 5 6; do
+            echo "=== round $round $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+            hour_utc=$(date -u +%H)
+            if [ "$hour_utc" = "10" ]; then ADD_NEW=1; else ADD_NEW=0; fi
+            export ADD_NEW
+            START_PAGE=1 PAGES=30 MAX_DETAIL=800 CONCURRENCY=6 node scripts/sync-jable.mjs || echo "hot sync failed round $round"
+            PAGES=90 MAX_DETAIL=2400 CONCURRENCY=6 node scripts/sync-jable.mjs || echo "back sync failed round $round"
+            PAGES=0 MAX_DETAIL=1000 CONCURRENCY=6 node scripts/sync-jable-uncensored.mjs || echo "uncensored sync failed round $round"
+            git add data/videos.json data/sync-state.json data/manifest.json data/parts/ data/jable-sync-state.json data/jable-journal.json data/en-videos.json data/en-manifest.json data/en-parts/ data/en-sync-state.json || true
+            if git diff --cached --quiet; then
+              echo "no changes round $round"
+            else
+              git commit -m "Jable sync: $(date -u +%Y-%m-%dT%H:%M)"
+              git pull --rebase origin main || true
+              git push || echo "push failed round $round"
+            fi
+            if [ "$round" != "6" ]; then sleep 3300; fi
+          done
+      - name: Dispatch next loop run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run jable-sync-loop.yml --ref main || echo "self-dispatch failed"
