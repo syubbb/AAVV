@@ -1914,13 +1914,17 @@ $('backBtn').addEventListener('click', goBack);
 // the overlay) hides the controls immediately; tap the video again to
 // bring them back.
 // Tapping the EMPTY space beside the video/details column closes the
-// player and goes straight back to the list (home). On the web version
-// the player card is a centred 1024px column, so left and right of it
-// there is black empty margin — tapping either margin must close, and
-// both sides behave exactly the same. This is NOT the video itself:
-// tapping the video still only shows controls / toggles play, and the
-// left/right halves INSIDE the video frame still seek ∓10s — the two
-// never mix, because the margin is outside the card entirely.
+// player and goes straight back to the list (home) — PHONE ONLY
+// (Jing, 2026-12-14). On a computer / wide screen the player card is
+// a centred 1024px column with big black margins left and right, and
+// clicking those margins closed the player by accident far too
+// easily, so on wide screens clicking the black bars does NOT close
+// (it only hides the controls, like tapping elsewhere outside the
+// video); the back button still returns to the list. On a phone
+// (<=640px wide) the original behaviour is kept: tapping either side
+// margin closes, both sides exactly the same. This is NOT the video
+// itself: tapping the video still only shows controls / toggles play,
+// and the left/right halves INSIDE the video frame still seek ∓10s.
 // It uses closeToList (not history.back) so a tap always lands on the
 // list, never re-opens a previous video you came from.
 overlay.addEventListener('click', (e) => {
@@ -1929,7 +1933,8 @@ overlay.addEventListener('click', (e) => {
   // Clicks outside the card, plus clicks in the card's own 12px side
   // padding strips (visually empty black space beside the video).
   const inSideGutter = !!r && (e.clientX < r.left + 12 || e.clientX > r.right - 12);
-  if (e.target === overlay || !e.target.closest('.player-card') || inSideGutter) { closeToList(); return; }
+  const onSideMargin = e.target === overlay || !e.target.closest('.player-card') || inSideGutter;
+  if (onSideMargin && window.innerWidth <= 640) { closeToList(); return; }
   if (!videoWrap.contains(e.target)) hideControls();
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !overlay.hidden) goBack(); });
