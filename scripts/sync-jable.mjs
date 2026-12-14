@@ -81,10 +81,19 @@ const BASE = 'https://jable.tv';
 const SECTION = '/categories/chinese-subtitle';
 const UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
 
+// GitHub Actions runners get HTTP 429 from jable.tv on (nearly) every
+// detail fetch (loop run #1, 2026-12-14: 1h43m of pure 429 backoff, no
+// commit). In Actions only: cap concurrency, pace requests, fail 429
+// fast, and circuit-break the detail queue after 40 straight 429s so a
+// round finishes and commits what it has instead of hanging ~5.5h.
+// Local runs (the working hourly refresh) keep the original behaviour.
+const IN_GHA = process.env.GITHUB_ACTIONS === 'true';
 const PAGES = Number(process.env.PAGES || 20);
 const START_PAGE = Number(process.env.START_PAGE || 0);
 const MAX_DETAIL = Number(process.env.MAX_DETAIL || 2000);
-const CONCURRENCY = Number(process.env.CONCURRENCY || 6);
+const CONCURRENCY = IN_GHA
+  ? Math.min(Number(process.env.CONCURRENCY || 6), 2)
+  : Number(process.env.CONCURRENCY || 6);
 const FORCE = process.env.FORCE === '1';
 const ADD_NEW = process.env.ADD_NEW !== '0'; // Jing 2026-12-14: new videos
 // enter the catalog once a day at 18:00 Asia/Taipei; hourly runs set
@@ -97,15 +106,18 @@ const REMERGE = process.env.REMERGE === '1'; // no fetching: re-apply the
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchText(url, tries = 3) {
+async function fetchText(url, tries = IN_GHA ? 2 : 3) {
   for (let i = 0; i < tries; i++) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
       // Jable rate-limits (429) when too many requests arrive at once:
       // back off hard instead of burning all retries in seconds.
+      // In Actions the runner IP is throttled regardless, so fail fast
+      // and let the worker circuit breaker end the queue (see IN_GHA).
       if (res.status === 429) {
-        console.log(`429 ${url} — backing off ${20 * (i + 1)}s`);
-        await sleep(20000 * (i + 1));
+        const backoffSec = (IN_GHA ? 5 : 20) * (i + 1);
+        console.log(`429 ${url} — backing off ${backoffSec}s`);
+        await sleep(backoffSec * 1000);
         throw new Error('HTTP 429');
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -493,11 +505,20 @@ async function main() {
   const queue = toDetail.slice(0, MAX_DETAIL);
   const overflow = toDetail.slice(MAX_DETAIL); // kept pending, not dropped
   const failedCards = [];
+  let consecutive429 = 0;
   async function worker() {
     while (queue.length) {
+      if (IN_GHA && consecutive429 >= 40) {
+        const rest = queue.splice(0);
+        failedCards.push(...rest); // stay pending for a later run
+        failed += rest.length;
+        console.log(`circuit breaker: 40 straight 429s in Actions, deferring ${rest.length} detail fetches`);
+        break;
+      }
       const card = queue.shift();
       try {
         const html = await fetchText(`${BASE}/videos/${card.slug}/`);
+        consecutive429 = 0;
         const d = parseDetail(html, card.slug);
         if (seqBySlug.has(card.slug)) d.jable_seq = seqBySlug.get(card.slug);
         d.duration_sec = hmsToSec(card.duration_text);
@@ -515,10 +536,11 @@ async function main() {
       } catch (e) {
         failed++;
         failedCards.push(card);
+        if (/429/.test(e.message)) consecutive429++; else consecutive429 = 0;
         console.log(`detail ${card.slug} failed: ${e.message}`);
       }
       if (done % 200 === 0) console.log(`details done: ${done}, failed: ${failed}, fetched: ${fetched.length}`);
-      await sleep(100);
+      await sleep(IN_GHA ? 1200 : 100);
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
