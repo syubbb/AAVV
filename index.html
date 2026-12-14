@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214h">
+<link rel="stylesheet" href="style.css?v=20261214i">
 </head>
 <body>
 <header class="topbar">
@@ -31,32 +31,45 @@
     <button id="selectedPopClose" class="selected-pop-close" type="button" aria-label="關閉已選清單">×</button>
   </div>
   <div id="filterPanel" class="filter-panel" hidden>
+    <!-- Each group is its OWN row (label left, buttons right on the
+         same row). They used to share one wrapping flex row, so on a
+         phone the wrap split labels from their buttons （儲存 ended up
+         on the 觀看狀態 row, 片長 on the 儲存 row). -->
     <div class="filter-row-top">
-      <span class="filter-group-label">觀看狀態</span>
-      <div class="seg" id="watchedSeg">
-        <button type="button" class="seg-btn on" data-v="all">全部</button>
-        <button type="button" class="seg-btn" data-v="unwatched">未看</button>
-        <button type="button" class="seg-btn" data-v="watched">已看</button>
+      <div class="filter-line">
+        <span class="filter-group-label">觀看狀態</span>
+        <div class="seg" id="watchedSeg">
+          <button type="button" class="seg-btn on" data-v="all">全部</button>
+          <button type="button" class="seg-btn" data-v="unwatched">未看</button>
+          <button type="button" class="seg-btn" data-v="watched">已看</button>
+        </div>
       </div>
-      <span class="filter-group-label">儲存</span>
-      <div class="seg" id="savedSeg">
-        <button type="button" class="seg-btn on" data-v="all">全部</button>
-        <button type="button" class="seg-btn" data-v="saved">已儲存</button>
+      <div class="filter-line">
+        <span class="filter-group-label">儲存</span>
+        <div class="seg" id="savedSeg">
+          <button type="button" class="seg-btn on" data-v="all">全部</button>
+          <button type="button" class="seg-btn" data-v="saved">已儲存</button>
+        </div>
       </div>
-      <span class="filter-group-label">片長</span>
-      <div class="seg" id="durSeg">
-        <button type="button" class="seg-btn on" data-v="all">全部</button>
-        <button type="button" class="seg-btn" data-v="under90">90分內</button>
-        <button type="button" class="seg-btn" data-v="90-150">90–150分</button>
-        <button type="button" class="seg-btn" data-v="over150">150分以上</button>
+      <div class="filter-line">
+        <span class="filter-group-label">片長</span>
+        <div class="seg" id="durSeg">
+          <button type="button" class="seg-btn on" data-v="all">全部</button>
+          <button type="button" class="seg-btn" data-v="under90">90分內</button>
+          <button type="button" class="seg-btn" data-v="90-150">90–150分</button>
+          <button type="button" class="seg-btn" data-v="over150">150分以上</button>
+        </div>
       </div>
-      <select id="sortSelect" aria-label="排序">
-        <option value="updated" selected>最近更新</option>
-        <option value="new">最新發行</option>
-        <option value="long">片長最長</option>
-        <option value="unwatched-first">未看優先</option>
-      </select>
-      <button id="clearFiltersBtn" class="clear-filters" type="button">清除全部篩選</button>
+      <div class="filter-line">
+        <span class="filter-group-label">排序</span>
+        <select id="sortSelect" aria-label="排序">
+          <option value="updated" selected>最近更新</option>
+          <option value="new">最新發行</option>
+          <option value="long">片長最長</option>
+          <option value="unwatched-first">未看優先</option>
+        </select>
+        <button id="clearFiltersBtn" class="clear-filters" type="button">清除全部篩選</button>
+      </div>
     </div>
     <!-- 已選篩選（Jing, 2026-12-14）：面板打開時，在觀看狀態列下方顯示
          目前點過的篩選目標，每個標籤旁邊有 ✕，點 ✕ 只關那一個。

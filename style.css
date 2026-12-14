@@ -55,8 +55,23 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
    Solid background: nothing behind the panel (list, page) shows through. */
 .filter-panel { max-width: 1152px; margin: 0 auto; padding: 12px; max-height: 55vh; overflow-y: auto; border-top: 1px solid var(--border); background: #0b0b0f; }
 .filter-panel[hidden] { display: none; }
-.filter-row-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.filter-group-label { font-size: 13px; color: var(--dim); }
+/* One group per row: label left, its buttons right on the SAME row.
+   A single wrapping flex row split labels from buttons on phones
+   （儲存 landed on the 觀看狀態 row, 片長 on the 儲存 row). */
+.filter-row-top { display: flex; flex-direction: column; gap: 10px; }
+.filter-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.filter-group-label { flex: 0 0 52px; font-size: 13px; color: var(--dim); white-space: nowrap; }
+.filter-line .seg { flex: 1 1 auto; min-width: 0; }
+.filter-panel .seg-btn { white-space: nowrap; }
+@media (max-width: 480px) {
+  .filter-panel .seg-btn { padding: 5px 9px; font-size: 12px; }
+  .filter-row-top select { padding: 6px 7px; font-size: 12px; }
+}
+@media (max-width: 340px) {
+  .filter-group-label { flex-basis: 44px; font-size: 12px; }
+  .filter-line { gap: 6px; }
+  .filter-panel .seg-btn { padding: 5px 6px; font-size: 11px; }
+}
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg-btn { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .seg-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
