@@ -269,8 +269,11 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
 .meta-actions .btn { background: rgba(255,255,255,.1); color: #fff; }
 .meta-actions a { color: rgba(255,255,255,.6); text-decoration: underline; font-size: 14px; }
 /* 發行日期 row: date left, 「更新串流」 button pinned to the far right
-   of the same row (Jing, 2026-12-14). */
-.meta dd.release-row { display: flex; align-items: center; gap: 10px; }
+   of the same row (Jing, 2026-12-14). Label, date and button are
+   vertically centred on one line: the button is taller than the text,
+   so the grid label must centre itself too, not sit at the row top. */
+.meta dl > dt:first-child { align-self: center; }
+.meta dd.release-row { display: flex; align-items: center; align-self: center; gap: 10px; }
 .meta dd.release-row .single-refresh-btn { margin-left: auto; background: var(--accent); color: #fff; padding: 6px 12px; font-size: 13px; }
 .single-refresh-note { color: var(--dim); font-size: 13px; }
 
