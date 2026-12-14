@@ -9,10 +9,10 @@ on:
         description: Test six renewals and Pages publication
         type: boolean
         default: false
-    chain:
-      description: Dispatch the next hourly refresh when this run ends
-      type: boolean
-      default: false
+      chain:
+        description: Dispatch the next hourly refresh when this run ends
+        type: boolean
+        default: false
 
 concurrency:
   group: jable-sync-loop
