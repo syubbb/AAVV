@@ -191,7 +191,7 @@ function fitCountLine() {
   // (2026-12-14) The count line must never wrap to a second line:
   // shrink the font until the whole line fits — more digits, smaller font.
   countLine.style.fontSize = '';
-  let size = 18;
+  let size = 14; // Jing 2026-12-14: count line smaller (was 18)
   while (size > 11 && countLine.scrollWidth > countLine.clientWidth) {
     size -= 1;
     countLine.style.fontSize = size + 'px';
@@ -577,6 +577,7 @@ function openVideo(code, opts = {}) {
   const src = $('sourceLink');
   if (v.source_url) { src.href = v.source_url; src.textContent = isJable(v) ? 'Jable 原始頁面' : '原始頁面'; src.style.display = ''; } else src.style.display = 'none';
   updateWatchedBtn();
+  const srn = $('singleRefreshNote'); if (srn) srn.textContent = '';
   jumpInput.value = '';
   jumpError.hidden = true;
   videoWrap.style.aspectRatio = '16 / 9';
@@ -923,19 +924,59 @@ function attachStream(url, v) {
 // it, so a video opened later plays a dead URL (DLDSS-566, 2026-12-13:
 // its token had expired minutes before Jing opened it, and the old
 // retry button just re-attached the same dead URL).
-// The browser CANNOT mint a fresh Jable token itself: jable.tv sends no
-// CORS headers, so its detail page cannot be re-fetched from this site,
-// and the public CORS proxies tried (allorigins, corsproxy.io, codetabs)
-// all fail against Jable. The only fresh tokens the browser can reach
-// are the ones the GitHub sync already published — re-downloading the
-// part file that holds this video picks up a newer token when the sync
-// has run since the page loaded. That is what refreshVideoRecord does:
-// one or two small fetches, no Jable contact, no fake progress.
+// jable.tv sends no CORS headers, so its detail page cannot be fetched
+// directly from this site. BUT a CORS proxy that returns
+// Access-Control-Allow-Origin can fetch it for us: verified live
+// 2026-12-14, https://cors.eu.org/<encoded jable detail URL> returns
+// the full detail page (with var hlsUrl = '…m3u8') and ACAO *, and the
+// minted playlist answers #EXTM3U (MUDR-353, EBWH-384 tested). That is
+// what makes the per-video 「更新串流（只更新這部）」 button real: one
+// proxied fetch of THIS video's detail page mints a fresh ~3h token,
+// no waiting for the hourly sync. Fallbacks, in order: the newest
+// token the GitHub sync already published
+// (refreshVideoRecord: re-download this video's part file), then the
+// MissAV same-video fallback. allorigins/corsproxy.io/codetabs/corsfix were
+// tried and fail against Jable — do not re-add them.
 // A video's part index follows from its position in the sorted catalog
 // (100 videos per part, same order as the files).
 const PART_SIZE = 100;
 function streamExpired(v) {
   return v.stream_expires_at ? v.stream_expires_at * 1000 < Date.now() + 60 * 1000 : false;
+}
+function extractJableStream(html) {
+  const m = html.match(/var hlsUrl = '(https:\/\/[^']+\.m3u8)'/);
+  if (m) return m[1];
+  const any = html.match(/https:\/\/[a-z0-9.\-]*(?:alonestreaming|mushroomtrack)[^"'\s\\]*\.m3u8/);
+  return any ? any[0] : null;
+}
+function streamExpiryOf(url) {
+  const m = String(url).match(/\/hls\/[^/]+\/(\d{9,})\//);
+  return m ? Number(m[1]) : null;
+}
+// Mint a FRESH token for this one video via a CORS proxy (see above).
+// Returns true and updates the in-memory record on success.
+async function refreshSingleViaProxy(v) {
+  const target = v.source_url && v.source_url.includes('jable.tv')
+    ? v.source_url
+    : `https://jable.tv/videos/${detailSlug(v).replace(/-(chinese|english)-subtitle$/, '')}/`;
+  // cors.eu.org occasionally returns a Cloudflare 403 challenge page
+  // instead of the detail page (seen 2026-12-14); a retry usually
+  // lands on a clean egress, so try up to 3 times.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetchWithTimeout('https://cors.eu.org/' + encodeURIComponent(target), 20000);
+      if (!r.ok) continue;
+      const html = await r.text();
+      const url = extractJableStream(html);
+      if (!url) continue;
+      const exp = streamExpiryOf(url);
+      if (exp && exp * 1000 < Date.now() + 60 * 1000) continue;
+      v.stream_url = url;
+      v.stream_expires_at = exp;
+      return true;
+    } catch (e) { /* retry */ }
+  }
+  return false;
 }
 async function refreshVideoRecord(v, key, manParts) {
   // Returns true if the live published record carries a newer, live
@@ -968,8 +1009,14 @@ let autoRefreshTried = null; // code already auto-refreshed this open
 async function autoRefreshAndPlay(v) {
   if (autoRefreshTried === v.code) return false;
   autoRefreshTried = v.code;
-  showStreamState('loading', '串流已過期，正在重新取得…');
+  showStreamState('loading', '串流已過期，正在更新這部的串流…');
   if (await refreshVideoRecord(v, section)) {
+    if (current !== v) return false;
+    attachStream(v.stream_url, v);
+    return true;
+  }
+  if (current !== v) return false;
+  if (await refreshSingleViaProxy(v)) {
     if (current !== v) return false;
     attachStream(v.stream_url, v);
     return true;
@@ -1038,7 +1085,7 @@ async function resolveStream(v) {
     const fb = await missavStreamFor(v);
     if (fb) { if (current !== v) return; attachStream(fb, v); return; }
     if (current !== v) return;
-    showStreamState('error', '串流已過期，尚未同步到新串流（片單每 3 小時更新一次）。按下方按鈕可再試一次。');
+    showStreamState('error', '這部的串流更新失敗。按下方「更新串流（只更新這部）」再試一次。');
     return;
   }
   // 1) Stored URL, verified live.
@@ -1063,7 +1110,40 @@ async function resolveStream(v) {
   if (current !== v) return;
   showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
 }
-retryStreamBtn.addEventListener('click', (e) => { e.stopPropagation(); if (current) resolveStream(current); });
+// Per-video 「更新串流（只更新這部）」 (Jing, 2026-12-14): refresh ONLY
+// this video — proxied Jable detail fetch first (fresh token now),
+// then the published shard, then MissAV. Never runs the bulk refresh.
+let singleRefreshing = false;
+async function refreshSingleStream(v) {
+  if (!v || singleRefreshing) return;
+  singleRefreshing = true;
+  const btn = $('singleRefreshBtn'), note = $('singleRefreshNote');
+  if (btn) { btn.disabled = true; btn.textContent = '更新中…'; }
+  if (note) note.textContent = '';
+  showStreamState('loading', '正在更新這部的串流…');
+  let ok = false;
+  try {
+    if (isJable(v) && await refreshSingleViaProxy(v)) ok = true;
+    else if (await refreshVideoRecord(v, section)) ok = true;
+    if (ok) {
+      if (current === v) attachStream(v.stream_url, v);
+      if (note) note.textContent = '這部的串流已更新。';
+    } else {
+      const fb = await missavStreamFor(v);
+      if (fb) {
+        if (current === v) attachStream(fb, v);
+        if (note) note.textContent = '已用備用來源播放這部。';
+        ok = true;
+      }
+    }
+    if (!ok && current === v) showStreamState('error', '這部的串流更新失敗。按下方「更新串流（只更新這部）」再試一次。');
+  } finally {
+    singleRefreshing = false;
+    if (btn) { btn.disabled = false; btn.textContent = '更新串流（只更新這部）'; }
+  }
+}
+retryStreamBtn.addEventListener('click', (e) => { e.stopPropagation(); if (current) refreshSingleStream(current); });
+$('singleRefreshBtn').addEventListener('click', (e) => { e.stopPropagation(); if (current) refreshSingleStream(current); });
 // The overlay must disappear the moment playback really starts — this is
 // what the old code never did, so a playing video could sit forever behind
 // the opaque "正在取得播放來源…" text.
@@ -1082,7 +1162,7 @@ video.addEventListener('error', async () => {
     const fb = await missavStreamFor(v);
     if (fb) { if (current !== v) return; attachStream(fb, v); return; }
     if (current !== v) return;
-    showStreamState('error', '串流已過期，尚未同步到新串流（片單每 3 小時更新一次）。按下方按鈕可再試一次。');
+    showStreamState('error', '這部的串流更新失敗。按下方「更新串流（只更新這部）」再試一次。');
     return;
   }
   showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
