@@ -36,10 +36,12 @@ const PAGE_SIZE = 24;
 // same way (jump 50 -> 50-59, scroll back up loads 49, 48, …,
 // unloading the latest pages past 10), so earlier pages are reachable
 // by scrolling, not only by jumping (Jing, 2026-12-14).
-// Virtual spacers above/below the grid stand in for the unloaded
-// pages, so the document height represents ALL pages and the
-// right-edge scrollbar thumb sits at the real position (page 500 of
-// 899 -> thumb in the middle, page 50 -> near the top but not at it).
+// The right-edge scrollbar represents ONLY the currently loaded
+// pages (Jing, 2026-12-14 correction: 滑軌不該是全部頁面，應該是
+// 目前已經載入的頁面比例去滑). Jump 50 expands 50-59: thumb at the
+// top on page 50, at the bottom on page 59, sized by the loaded
+// range; auto-expanding / loading previous pages updates it with
+// the loaded window.
 const MAX_LOADED_PAGES = 10;
 
 // Section: 'zh' (default) or 'en' (無碼區). Persisted; the site always opens
@@ -60,7 +62,6 @@ let viewPage = 1; // page at the top of the viewport — the pager follows
 // the scroll position, not the last jump target (Jing, 2026-12-14)
 let winStart = 0; // start index of the loaded window; grid holds filtered[winStart..shown]
 let lastScrollY = 0; // scroll direction: auto-prepend only on a real upward scroll, never on jump landing
-let suppressSpacerJumpUntil = 0; // no spacer-deep jump right after a programmatic jump settles
 let current = null;
 let hls = null;
 let hideTimer = null;
@@ -277,41 +278,7 @@ function cardHTML(v) {
 
 function loadedStartPage() { return Math.floor(winStart / PAGE_SIZE) + 1; }
 function loadedEndPage() { return shown ? Math.ceil(shown / PAGE_SIZE) : 0; }
-// ---------- Virtual spacers: scrollbar thumb at the real position ----
-// Only ≤10 pages of cards are in the DOM, so without spacers the
-// document is only ~10 pages tall and the scrollbar thumb always sat
-// at the very top even on page 500 (Jing, 2026-12-14: 滑軌怎麼跑到
-// 最上面，應該是在中間的地方滑動）. The spacers' heights stand in for
-// the unloaded pages before/after the window (estimated page height
-// × page count), making the total scroll height represent all 899
-// pages: jump 500 -> thumb in the middle, jump 50 -> near the top
-// but not at it, and the thumb moves as you scroll. No extra cards
-// are loaded for this — just two empty divs.
-const topSpacer = $('topSpacer'), bottomSpacer = $('bottomSpacer');
-let pageHeightEst = 0;
-function gridCols() { return window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2; }
-function measurePageHeight() {
-  // Deterministic geometry ONLY — never offsetTop of real cards:
-  // content-visibility gives unrendered cards the 230px intrinsic
-  // size, so measured pitch flip-flopped 244<->187px, the spacers
-  // resized under the viewport and flung it into blank spacer.
-  // Card = thumb (16:9 of card width) + fixed 74px body (.card-body
-  // height in CSS) + 14px row gap; a page is ceil(24/cols) rows.
-  const cols = gridCols();
-  const cardW = (Math.min(window.innerWidth, 1152) - 24 - (cols - 1) * 14) / cols;
-  return (cardW * 9 / 16 + 74 + 14) * Math.ceil(PAGE_SIZE / cols);
-}
-function updateSpacers() {
-  if (!topSpacer || !bottomSpacer) return;
-  pageHeightEst = measurePageHeight(); // stable unless width changes
-  const total = filtered.length ? Math.ceil(filtered.length / PAGE_SIZE) : 0;
-  const before = total ? Math.max(0, loadedStartPage() - 1) : 0;
-  const after = total ? Math.max(0, total - loadedEndPage()) : 0;
-  topSpacer.style.height = Math.round(before * pageHeightEst) + 'px';
-  bottomSpacer.style.height = Math.round(after * pageHeightEst) + 'px';
-}
 function updateListChrome() {
-  updateSpacers();
   emptyState.hidden = filtered.length > 0;
   // Only the loaded window counts — after a jump to page 500 this used
   // to read 已顯示 12000, which is exactly the overload Jing reported.
@@ -343,10 +310,9 @@ function trimWindowFront() {
   const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
   for (let i = 0; i < remove; i++) grid.removeChild(grid.firstChild);
   winStart += remove;
-  updateSpacers(); // top spacer grows by the unloaded pages
   if (anchor && anchorTop != null) {
-    // Spacer growth should keep the anchor exactly in place; correct
-    // only the residual (estimate vs real page height).
+    // Compensate exactly for the height removed above the viewport,
+    // so the anchor card stays where it was on screen.
     const delta = anchorTop - anchor.getBoundingClientRect().top;
     if (delta) window.scrollBy(0, -delta);
     lastScrollY = window.scrollY;
@@ -369,12 +335,10 @@ function trimWindowBack() {
   });
   for (let i = 0; i < remove; i++) grid.removeChild(grid.lastChild);
   shown -= remove;
-  updateSpacers(); // bottom spacer grows by the unloaded pages
 }
 // Load the page before the window (scrolling back up / 上一頁）.
-// The top spacer shrinks by one page as the real cards take its
-// place, so the content under the viewport does not move; residual
-// difference is compensated exactly.
+// Scroll is compensated exactly for the prepended height, so the
+// content under the viewport does not move.
 function prependPrevPage() {
   if (winStart <= 0 || grid.children.length !== shown - winStart) return false;
   const newStart = Math.max(0, winStart - PAGE_SIZE);
@@ -385,7 +349,6 @@ function prependPrevPage() {
   grid.insertAdjacentHTML('afterbegin', slice.map(cardHTML).join(''));
   winStart = newStart;
   trimWindowBack();
-  updateSpacers();
   if (anchor && anchorTop != null && anchor.isConnected) {
     const delta = anchorTop - anchor.getBoundingClientRect().top;
     if (delta) window.scrollBy(0, -delta);
@@ -511,12 +474,10 @@ window.addEventListener('resize', () => {
     const narrow = window.innerWidth < 480;
     if (narrow !== pagerNarrow) { pagerNarrow = narrow; renderPager(); }
     fitCountLine(); // count line must stay on one line after any resize
-    // Page height changed with the width: re-measure the virtual
-    // spacers, keeping the current page anchored in the viewport.
+    // Card height changed with the width: keep the current page
+    // anchored in the viewport.
     const anchor = grid.children[(viewPage - 1) * PAGE_SIZE - winStart];
     const anchorTop = anchor ? anchor.getBoundingClientRect().top : null;
-    pageHeightEst = 0;
-    updateSpacers();
     if (anchor && anchorTop != null) {
       const delta = anchorTop - anchor.getBoundingClientRect().top;
       if (delta) window.scrollBy(0, -delta);
@@ -534,7 +495,6 @@ function scrollToPageTop(p) {
   }
   viewPage = p;
   lastScrollY = window.scrollY; // programmatic scroll is not an upward user scroll
-  suppressSpacerJumpUntil = Date.now() + 900;
   renderPager();
 }
 function gotoPage(p) {
@@ -572,23 +532,14 @@ function gotoPage(p) {
 // expands 50-59; pulling back up loads 49, then 48, …). One page at
 // a time; the trims keep at most 10 pages loaded, unloading the far
 // end. The button stays as a fallback. Never expands while the
-// player is open. Proximity is measured against the GRID, not the
-// document — the virtual spacers make the document ~899 pages tall.
+// player is open. The document is only as tall as the loaded pages,
+// so the scrollbar thumb tracks the loaded range (Jing correction).
 let autoExpandQueued = false;
 function maybeAutoExpand(dir) {
   if (autoExpandQueued || jumpFilling || !overlay.hidden) return;
   if (!filtered.length || !grid.children.length) return;
   if (grid.children.length !== shown - winStart) return;
   const rect = grid.getBoundingClientRect();
-  // Dragged the scrollbar thumb (or flung) deep into a spacer: the
-  // viewport is over unloaded pages — jump to the page the scroll
-  // position represents instead of showing blank spacer.
-  if (dir !== 0 && Date.now() > suppressSpacerJumpUntil && (rect.top > window.innerHeight || rect.bottom < 0)) {
-    const gridDocTop = rect.top + window.scrollY;
-    const page = Math.floor((window.scrollY - (gridDocTop - (loadedStartPage() - 1) * pageHeightEst)) / pageHeightEst) + 1;
-    gotoPage(Math.min(totalPages(), Math.max(1, page)));
-    return;
-  }
   const nearBottom = dir >= 0 && shown < filtered.length
     && rect.bottom - window.innerHeight < 900;
   const nearTop = dir < 0 && winStart > 0 && rect.top > -900;

@@ -14,8 +14,8 @@
   --radius: 10px;
 }
 * { box-sizing: border-box; }
-/* We compensate scroll ourselves when spacers resize; the browser's
-   own scroll anchoring would fight it and fling the viewport. */
+/* We compensate scroll ourselves when pages load/unload; the
+   browser's own scroll anchoring would fight it. */
 body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", system-ui, sans-serif; }
 .code-font { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 
@@ -149,7 +149,6 @@ body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--tex
   #jumpPageInput { width: 64px; }
 }
 
-.v-spacer { height: 0; }
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding-top: 8px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, 1fr); } }
@@ -165,8 +164,7 @@ body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--tex
 .watched-badge { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.75); color: var(--watched); padding: 4px 8px; border-radius: 6px; font-size: 14px; }
 .card-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.2); }
 .card-progress i { display: block; height: 100%; background: var(--accent); }
-/* Fixed body height: card height = thumb (16:9) + 74px exactly, so
-   the virtual-spacer page height in app.js is deterministic. */
+/* Fixed body height: card height = thumb (16:9) + 74px exactly. */
 .card-body { padding: 10px; height: 74px; }
 .code { color: var(--accent); font-size: 12px; font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 .title { font-size: 12px; line-height: 1.35; margin: 3px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
