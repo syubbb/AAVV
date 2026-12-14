@@ -31,7 +31,9 @@ jobs:
         id: slot
         run: |
           slot=$(( ($(date +%s) - 2460) / 3600 ))
-          if [[ "${{ github.event_name }}" == schedule && "$(cat data/refresh-slot.txt 2>/dev/null || :)" == "$slot" ]]; then
+          if [[ "${{ github.event_name }}" == schedule && "$(cat data/refresh-slot.txt 2>/dev/null || :)" == "$slot" ]] &&
+             jq -e '.throttled == false and (.attempted == 0 or .renewed * 2 >= .attempted)' data/stream-status.json &&
+             curl -fsSL --max-time 10 "https://syubbb.github.io/AAVV/data/stream-status.json?t=$GITHUB_RUN_ID" | cmp - data/stream-status.json; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
           echo "slot=$slot" >> "$GITHUB_OUTPUT"

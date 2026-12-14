@@ -66,7 +66,7 @@ async function worker() {
   }
 }
 await Promise.all([worker(),worker()]);
-const status={run:process.env.GITHUB_RUN_ID,updated:new Date().toISOString(),due:queue.size,attempted,renewed,throttled};
+const status={probe:process.env.PROBE==='true',run:process.env.GITHUB_RUN_ID,updated:new Date().toISOString(),due:queue.size,attempted,renewed,throttled};
 for (const {path,manifest,rows,prefix} of [zh,en]) {
   status[prefix?'en':'zh']={total:rows.length,unexpired:rows.filter(v=>v.stream_url && v.stream_expires_at>now()).length};
   if (renewed) {

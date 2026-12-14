@@ -480,7 +480,7 @@ async function main() {
       if (seen.has(c.slug)) continue;
       seen.add(c.slug);
       const existing = byCode.get(c.slug);
-    if (existing && process.env.DISCOVER_ONLY) continue;
+      if (existing && process.env.DISCOVER_ONLY) continue;
       if (!ADD_NEW && !existing) continue; // hourly stream-refresh run: no new videos
       if (FORCE) { toDetail.push(c); continue; }
       if (!existing || existing.source !== 'jable') toDetail.push(c);
