@@ -14,7 +14,9 @@
   --radius: 10px;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", system-ui, sans-serif; }
+/* We compensate scroll ourselves when spacers resize; the browser's
+   own scroll anchoring would fight it and fling the viewport. */
+body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--text); font-family: "PingFang TC", "PingFang SC", "Microsoft JhengHei", system-ui, sans-serif; }
 .code-font { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 
 /* Section switch (中文區 / 無碼區) in the top bar; default is 中文區 */
@@ -34,7 +36,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .topbar-inner { max-width: 1152px; margin: 0 auto; padding: 8px 12px; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; column-gap: 8px; }
 .topbar-inner .btn { flex: 0 0 auto; }
 #filterBtn { margin-left: auto; }
-#searchInput { flex: 1 1 0; width: 0; min-width: 0; padding: 9px 34px 9px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 15px; }
+/* font-size >=16px on every text input: iOS Safari auto-zooms the
+   whole page when focusing an input smaller than 16px (Jing,
+   2026-12-14: 輸入數字會造成版面放大，恢復原來尺寸很麻煩）. */
+#searchInput { flex: 1 1 0; width: 0; min-width: 0; padding: 9px 34px 9px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
 #searchInput::placeholder { color: var(--dim); }
 /* Search wrapper: full-width second row of the top bar, so the input
    is never squeezed by the section switch or the filter button.
@@ -65,7 +70,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .filter-panel .seg-btn { white-space: nowrap; }
 @media (max-width: 480px) {
   .filter-panel .seg-btn { padding: 5px 9px; font-size: 12px; }
-  .filter-row-top select { padding: 6px 7px; font-size: 12px; }
+  .filter-row-top select { padding: 6px 7px; }
 }
 @media (max-width: 340px) {
   .filter-group-label { flex-basis: 44px; font-size: 12px; }
@@ -75,7 +80,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg-btn { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .seg-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.filter-row-top select { padding: 7px 9px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; }
+.filter-row-top select { padding: 7px 9px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; }
 .clear-filters { background: none; border: 0; color: var(--accent); font-size: 13px; cursor: pointer; padding: 0; margin-left: auto; }
 .filter-group { margin-top: 14px; }
 .filter-group h3 { margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--dim); }
@@ -107,7 +112,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .page-ellipsis { color: var(--dim); padding: 0 2px; }
 .page-info { font-size: 13px; color: var(--dim); white-space: nowrap; }
 .page-jump { display: flex; gap: 6px; align-items: center; }
-#jumpPageInput { width: 64px; padding: 6px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; text-align: center; }
+#jumpPageInput { width: 72px; padding: 6px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 16px; text-align: center; }
 #jumpPageInput::placeholder { color: var(--dim); }
 
 /* Main content: extra bottom padding so the fixed page bar never covers the last cards / Load More button */
@@ -141,13 +146,16 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
   .page-nums { gap: 2px; }
   .page-num { min-width: 28px; height: 28px; font-size: 12px; padding: 0 4px; }
   .page-bar .page-btn { padding: 6px 10px; font-size: 13px; }
-  #jumpPageInput { width: 56px; }
+  #jumpPageInput { width: 64px; }
 }
 
+.v-spacer { height: 0; }
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding-top: 8px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, 1fr); } }
-.card { background: var(--surface); border-radius: var(--radius); overflow: hidden; cursor: pointer; border: 0; text-align: left; padding: 0; color: inherit; font: inherit; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; content-visibility: auto; contain-intrinsic-size: auto 230px; }
+.card { background: var(--surface); border-radius: var(--radius); overflow: hidden; cursor: pointer; border: 0; text-align: left; padding: 0; color: inherit; font: inherit; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; content-visibility: auto; contain-intrinsic-size: auto calc((100vw - 38px) / 2 * 0.5625 + 74px); }
+@media (min-width: 640px) { .card { contain-intrinsic-size: auto calc((min(100vw, 1152px) - 52px) / 3 * 0.5625 + 74px); } }
+@media (min-width: 1024px) { .card { contain-intrinsic-size: auto calc((min(100vw, 1152px) - 66px) / 4 * 0.5625 + 74px); } }
 .card img { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 .thumb { position: relative; aspect-ratio: 16 / 9; background: var(--surface-alt); touch-action: pan-y; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -157,7 +165,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: "PingF
 .watched-badge { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.75); color: var(--watched); padding: 4px 8px; border-radius: 6px; font-size: 14px; }
 .card-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.2); }
 .card-progress i { display: block; height: 100%; background: var(--accent); }
-.card-body { padding: 10px; }
+/* Fixed body height: card height = thumb (16:9) + 74px exactly, so
+   the virtual-spacer page height in app.js is deterministic. */
+.card-body { padding: 10px; height: 74px; }
 .code { color: var(--accent); font-size: 12px; font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; }
 .title { font-size: 12px; line-height: 1.35; margin: 3px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sub { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -258,7 +268,7 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
 #timeLabel { font-variant-numeric: tabular-nums; font-size: 12px; color: rgba(255,255,255,.9); font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0.02em; white-space: nowrap; }
 @media (min-width: 640px) { #timeLabel { font-size: 14px; } }
 .jump-wrap { display: flex; align-items: center; gap: 6px; }
-#jumpInput { width: 8rem; padding: 7px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.45); backdrop-filter: blur(4px); color: #fff; font-size: 12px; text-align: center; }
+#jumpInput { width: 8rem; padding: 7px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.45); backdrop-filter: blur(4px); color: #fff; font-size: 16px; text-align: center; }
 #jumpInput::placeholder { color: rgba(255,255,255,.4); }
 .jump-submit { width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .jump-error { color: #ff6b6b; font-size: 12px; margin-top: 4px; }

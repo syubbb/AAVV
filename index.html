@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261214j">
+<link rel="stylesheet" href="style.css?v=20261214k">
 </head>
 <body>
 <header class="topbar">
@@ -97,9 +97,17 @@
     <div class="bulk-bar"><div id="bulkFill" class="bulk-fill"></div></div>
     <p id="bulkNote" class="bulk-note"></p>
   </div>
+  <!-- Virtual spacers (Jing, 2026-12-14): their heights stand in for
+       the unloaded pages before/after the 10-page window, so the
+       document's total scroll height represents ALL pages and the
+       right-edge scrollbar thumb sits at the real position (jump 500
+       of 899 -> thumb in the middle, not stuck at the top). Scrolling
+       up into the top spacer auto-loads the previous page. -->
+  <div id="topSpacer" class="v-spacer" aria-hidden="true"></div>
   <div id="grid" class="grid" aria-live="polite"><p class="empty">片單載入中…</p></div>
   <div id="emptyState" class="empty" hidden>沒有符合的影片，換個條件試試。</div>
   <div class="pager"><button id="moreBtn" class="btn" type="button">載入更多</button></div>
+  <div id="bottomSpacer" class="v-spacer" aria-hidden="true"></div>
 </main>
 
 <!-- Fixed bottom pagination bar: always visible while scrolling the list.
@@ -218,7 +226,7 @@
 <!-- Long-press peek: detail-screen preview while a card is held,
      release restores the list (pointer-events none, see app.js). -->
 <div id="peekOverlay" class="overlay peek-overlay" hidden></div>
-<script src="app.js?v=20261214p"></script>
+<script src="app.js?v=20261214q"></script>
 <div id="navToast" class="nav-toast" hidden></div>
 </body>
 </html>
