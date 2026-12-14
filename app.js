@@ -552,7 +552,12 @@ function openVideo(code, opts = {}) {
     ['女優', (v.actresses || []).map((a) => link('actress', a)).join('、') || '—'],
     ['類型', (v.genres || []).filter((g) => g !== '中文字幕' && g !== '英文字幕').join('、') || '—'],
   ];
-  $('pMeta').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
+  // Jing, 2026-12-14: the per-video stream-refresh button sits at the
+  // far right of the 發行日期 row and says only 「更新串流」.
+  $('pMeta').innerHTML = rows.map(([k, val], i) => i === 0
+    ? `<dt>${k}</dt><dd class="release-row"><span>${val}</span><button id="singleRefreshBtn" class="btn single-refresh-btn" type="button">更新串流</button></dd>`
+    : `<dt>${k}</dt><dd>${val}</dd>`).join('');
+  $('singleRefreshBtn').addEventListener('click', (e) => { e.stopPropagation(); if (current) refreshSingleStream(current); });
   // One merged, de-duplicated, clickable chip row (Jing, 2026-12-13):
   // the MissAV genres and the Jable tags overlap heavily, so the same
   // tag used to appear twice (e.g. 角色劇情 in both rows). Merge by
@@ -930,7 +935,7 @@ function attachStream(url, v) {
 // 2026-12-14, https://cors.eu.org/<encoded jable detail URL> returns
 // the full detail page (with var hlsUrl = '…m3u8') and ACAO *, and the
 // minted playlist answers #EXTM3U (MUDR-353, EBWH-384 tested). That is
-// what makes the per-video 「更新串流（只更新這部）」 button real: one
+// what makes the per-video 「更新串流」 button real: one
 // proxied fetch of THIS video's detail page mints a fresh ~3h token,
 // no waiting for the hourly sync. Fallbacks, in order: the newest
 // token the GitHub sync already published
@@ -1085,7 +1090,7 @@ async function resolveStream(v) {
     const fb = await missavStreamFor(v);
     if (fb) { if (current !== v) return; attachStream(fb, v); return; }
     if (current !== v) return;
-    showStreamState('error', '這部的串流更新失敗。按下方「更新串流（只更新這部）」再試一次。');
+    showStreamState('error', '這部的串流更新失敗。按下方「更新串流」再試一次。');
     return;
   }
   // 1) Stored URL, verified live.
@@ -1110,7 +1115,7 @@ async function resolveStream(v) {
   if (current !== v) return;
   showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
 }
-// Per-video 「更新串流（只更新這部）」 (Jing, 2026-12-14): refresh ONLY
+// Per-video 「更新串流」 (Jing, 2026-12-14): refresh ONLY
 // this video — proxied Jable detail fetch first (fresh token now),
 // then the published shard, then MissAV. Never runs the bulk refresh.
 let singleRefreshing = false;
@@ -1136,14 +1141,13 @@ async function refreshSingleStream(v) {
         ok = true;
       }
     }
-    if (!ok && current === v) showStreamState('error', '這部的串流更新失敗。按下方「更新串流（只更新這部）」再試一次。');
+    if (!ok && current === v) showStreamState('error', '這部的串流更新失敗。按下方「更新串流」再試一次。');
   } finally {
     singleRefreshing = false;
-    if (btn) { btn.disabled = false; btn.textContent = '更新串流（只更新這部）'; }
+    if (btn) { btn.disabled = false; btn.textContent = '更新串流'; }
   }
 }
 retryStreamBtn.addEventListener('click', (e) => { e.stopPropagation(); if (current) refreshSingleStream(current); });
-$('singleRefreshBtn').addEventListener('click', (e) => { e.stopPropagation(); if (current) refreshSingleStream(current); });
 // The overlay must disappear the moment playback really starts — this is
 // what the old code never did, so a playing video could sit forever behind
 // the opaque "正在取得播放來源…" text.
@@ -1162,7 +1166,7 @@ video.addEventListener('error', async () => {
     const fb = await missavStreamFor(v);
     if (fb) { if (current !== v) return; attachStream(fb, v); return; }
     if (current !== v) return;
-    showStreamState('error', '這部的串流更新失敗。按下方「更新串流（只更新這部）」再試一次。');
+    showStreamState('error', '這部的串流更新失敗。按下方「更新串流」再試一次。');
     return;
   }
   showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
