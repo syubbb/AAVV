@@ -298,7 +298,7 @@ function cardHTML(v) {
 function loadedStartPage() { return Math.floor(winStart / PAGE_SIZE) + 1; }
 function loadedEndPage() { return shown ? Math.ceil(shown / PAGE_SIZE) : 0; }
 function updateListChrome() {
-  scheduleScrollThumb();
+  scheduleScrollThumb(true); // list height changed: re-measure thumb geometry
   emptyState.hidden = filtered.length > 0;
   // Only the loaded window counts — after a jump to page 500 this used
   // to read 已顯示 12000, which is exactly the overload Jing reported.
@@ -452,29 +452,40 @@ function renderGrid(reset) {
 // (document height = loaded window): jump 50 (50-59 loaded) thumb at
 // the top of the grid area, page 59 at the bottom. Draggable.
 let scrollThumbQueued = false, scrollThumbFadeTimer = null;
-function updateScrollThumb() {
+// Cached thumb geometry: reading scrollHeight + two rects forces a
+// synchronous layout of the whole grid. That read used to run in the
+// first frame after returning from a video — exactly when the list
+// is repainting — and on the phone it was part of the ~0.5s return
+// stutter (Jing, 2026-12-15). Geometry only changes when the list
+// re-renders or the viewport resizes, so measure then (force=true)
+// and reuse it for plain scrolling; position moves by transform.
+let thumbGeom = null;
+function updateScrollThumb(force) {
   const thumb = $('scrollThumb');
   if (!thumb) return;
-  const docH = document.documentElement.scrollHeight;
-  const maxScroll = docH - window.innerHeight;
-  if (!overlay.hidden || maxScroll <= 0 || !grid.children.length) { thumb.hidden = true; return; }
-  const topBar = document.querySelector('.topbar');
-  const pageBar = $('pageBar');
-  const trackTop = topBar ? Math.max(0, topBar.getBoundingClientRect().bottom) : 0;
-  const trackBottom = pageBar ? Math.min(window.innerHeight, pageBar.getBoundingClientRect().top) : window.innerHeight;
-  const trackH = trackBottom - trackTop;
-  if (trackH <= 40) { thumb.hidden = true; return; }
-  const thumbH = Math.max(28, Math.min(trackH, trackH * window.innerHeight / docH));
+  if (!overlay.hidden || !grid.children.length) { thumb.hidden = true; return; }
+  if (force || !thumbGeom) {
+    const docH = document.documentElement.scrollHeight;
+    const topBar = document.querySelector('.topbar');
+    const pageBar = $('pageBar');
+    const trackTop = topBar ? Math.max(0, topBar.getBoundingClientRect().bottom) : 0;
+    const trackBottom = pageBar ? Math.min(window.innerHeight, pageBar.getBoundingClientRect().top) : window.innerHeight;
+    thumbGeom = { docH, maxScroll: docH - window.innerHeight, trackTop, trackH: trackBottom - trackTop };
+    thumbGeom.thumbH = Math.max(28, Math.min(thumbGeom.trackH, thumbGeom.trackH * window.innerHeight / docH));
+  }
+  const { maxScroll, trackTop, trackH, thumbH } = thumbGeom;
+  if (maxScroll <= 0 || trackH <= 40) { thumb.hidden = true; return; }
   const ratio = Math.min(1, Math.max(0, window.scrollY / maxScroll));
   thumb.hidden = false;
-  thumb.style.top = Math.round(trackTop + (trackH - thumbH) * ratio) + 'px';
+  thumb.style.transform = `translateY(${Math.round(trackTop + (trackH - thumbH) * ratio)}px)`;
   thumb.style.height = Math.round(thumbH) + 'px';
   thumb.dataset.trackTop = trackTop;
   thumb.dataset.trackH = trackH;
   thumb.dataset.thumbH = thumbH;
   thumb.dataset.maxScroll = maxScroll;
 }
-function scheduleScrollThumb() {
+function scheduleScrollThumb(force) {
+  if (force) thumbGeom = null;
   if (scrollThumbQueued) return;
   scrollThumbQueued = true;
   requestAnimationFrame(() => { scrollThumbQueued = false; updateScrollThumb(); });
@@ -552,7 +563,7 @@ window.addEventListener('resize', () => {
     const narrow = window.innerWidth < 480;
     if (narrow !== pagerNarrow) { pagerNarrow = narrow; renderPager(); }
     fitCountLine(); // count line must stay on one line after any resize
-    scheduleScrollThumb();
+    scheduleScrollThumb(true);
     // Card height changed with the width: keep the current page
     // anchored in the viewport.
     const anchor = grid.children[(viewPage - 1) * PAGE_SIZE - winStart];
@@ -647,6 +658,7 @@ function maybeAutoExpand(dir) {
 let viewPageQueued = false;
 function updateViewPageFromScroll() {
   if (viewPageQueued || !overlay.hidden || !grid.children.length) return;
+  if (Date.now() < restoreScrollUntil) return; // return frame: no rect reads, page did not change
   viewPageQueued = true;
   requestAnimationFrame(() => {
     viewPageQueued = false;
@@ -833,6 +845,9 @@ function setMediaTitle(playing) {
 // and resumes where you left off (progress + detail scroll are saved
 // on every exit); going back past the first video returns to the list
 // at the scroll position you left it.
+// We manage scroll positions ourselves; the browser's own history
+// scroll restoration would fight the return paint on iOS Safari.
+try { history.scrollRestoration = 'manual'; } catch (e) { /* older browsers */ }
 let histStack = [{ kind: 'list', hid: 0 }];
 let histIndex = 0;
 let hidCounter = 0;
@@ -930,7 +945,10 @@ function openVideo(code, opts = {}) {
   videoWrap.style.aspectRatio = '16 / 9';
   overlay.hidden = false;
   scheduleScrollThumb();
-  document.body.style.overflow = 'hidden';
+  // No body overflow lock: locking/unlocking forced a full relayout
+  // of the grid on return. The fixed overlay + overscroll-behavior:
+  // contain keeps touches inside it, and the list scroll position
+  // stays exactly where it was (seamless return, 2026-12-15).
   overlay.scrollTop = overlayScrollMap[v.code] || 0; // back to where you were in the details
   if (!opts.fromHistory) {
     try {
@@ -947,6 +965,30 @@ function openVideo(code, opts = {}) {
   renderSimilar(v); // 相似推薦 row above the comments (Jing, 2026-12-15)
   loadComments(v); // other people's comments from the Jable page, under the details
   loadStream(v);
+  // While the detail page is up, keep the home list's visible covers
+  // decoded in idle time: under video + similar-row memory pressure
+  // iOS evicts their bitmaps, and re-decoding ~8 covers in the
+  // return frame was the visible ~0.5s hitch (2026-12-15).
+  const warmCovers = () => {
+    if (overlay.hidden) return;
+    const kids = grid.children;
+    let from = 0;
+    if (kids.length > 60 && kids[0].offsetHeight) {
+      const cols = window.innerWidth >= 1024 ? 4 : window.innerWidth >= 640 ? 3 : 2;
+      const rowH = kids[0].offsetHeight + 14;
+      const gridTop = grid.getBoundingClientRect().top + window.scrollY;
+      from = Math.max(0, Math.floor((listScrollY - gridTop) / rowH) * cols - cols);
+    }
+    for (let i = from; i < Math.min(kids.length, from + 40); i++) {
+      const r = kids[i].getBoundingClientRect();
+      if (r.bottom < 0) continue;
+      if (r.top > window.innerHeight) break;
+      const img = kids[i].querySelector('img');
+      if (img && img.complete && img.naturalWidth && img.decode) img.decode().catch(() => {});
+    }
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(warmCovers, { timeout: 4000 });
+  else setTimeout(warmCovers, 2500);
 }
 
 function updateSaveBtn() {
@@ -1738,32 +1780,51 @@ video.addEventListener('error', async () => {
   showStreamState('error', '這個串流目前無法播放，可能來源已失效。按下方按鈕可重新取得。');
 });
 
-// Hide the player UI without touching history. Restores the list
-// scroll position saved when the video was opened.
+// Hide the player UI without touching history. The list underneath
+// was never unlaid-out or scrolled (no body overflow lock any more),
+// so returning is ONE paint: hide the overlay. Everything else —
+// media teardown, progress save, media-session title, thumb,
+// detail-DOM cleanup — is deferred to an idle moment after the
+// list's first frames (Jing, 2026-12-15: 返回還卡約 0.5 秒，要無縫;
+// the previous fix only held warm-up/cleanup, but video.load(),
+// the body-overflow relayout, the scroll restore and the thumb's
+// forced layout all still ran synchronously in the return frame).
+let closeSeq = 0;
 function closePlayerUI() {
   if (!current && overlay.hidden) return;
-  saveViewPosition();
-  if (hls) { hls.destroy(); hls = null; }
-  video.pause(); video.removeAttribute('src'); video.load();
+  const seq = ++closeSeq;
+  // Capture resume state now (cheap reads), persist it later.
+  if (current) overlayScrollMap[current.code] = overlay.scrollTop;
+  const prog = (current && video.duration && video.currentTime > 10 && video.currentTime < video.duration - 20)
+    ? { code: current.code, t: Math.floor(video.currentTime) } : null;
+  video.pause(); // stop the audio NOW; teardown itself is deferred
+  if (typeof similarRenderSeq !== 'undefined') similarRenderSeq++; // stop chunked similar render
   overlay.hidden = true;
-  scheduleScrollThumb();
-  document.body.style.overflow = '';
   current = null;
-  setMediaTitle(false);
-  // Returning to the list must be smooth (Jing, 2026-12-15: 上一頁後
-  // 回到首頁會突然卡頓). Two background jobs used to fire right after
-  // the return and compete with the list's first frames on the phone:
-  // preview warm-up (600ms after the restore scroll, it starts two
-  // detached HLS videos fetching + decoding) and the detail page's
-  // 100 similar cards / comment avatars still downloading and
-  // decoding inside the hidden overlay. Hold warm-up for a few
-  // seconds, and drop the detail DOM in a quiet idle moment (it is
-  // rebuilt by renderSimilar/renderComments on the next open).
   warmHoldUntil = Date.now() + 3000;
   restoreScrollUntil = Date.now() + 500;
   clearTimeout(warmTimer);
-  window.scrollTo(0, listScrollY);
-  scheduleDetailCleanup();
+  // The list scroll position was never touched while the overlay was
+  // open; only correct it if something (browser restore, resize)
+  // actually moved it.
+  if (Math.abs(window.scrollY - listScrollY) > 2) window.scrollTo(0, listScrollY);
+  lastScrollY = window.scrollY;
+  const later = () => {
+    if (prog) { progressMap[prog.code] = prog.t; saveProgress(); }
+    if (seq !== closeSeq || current) return; // reopened meanwhile: new video owns the element
+    if (hls) { hls.destroy(); hls = null; }
+    video.removeAttribute('src'); video.load();
+    setMediaTitle(false);
+    scheduleScrollThumb();
+    scheduleDetailCleanup();
+  };
+  // Not just idle — idle fires within ~100ms of the return, while
+  // the user is already flicking the list, and the teardown landed
+  // as a hitch. Wait out the first second of scrolling, then idle.
+  setTimeout(() => {
+    if ('requestIdleCallback' in window) requestIdleCallback(later, { timeout: 2000 });
+    else later();
+  }, 900);
 }
 // Drop the hidden detail page's heavy DOM (100 similar cards with
 // cover images + comment avatars) once the list is quiet, so their
@@ -2641,7 +2702,6 @@ function showPeek(code) {
   if (!v || !el) return;
   el.innerHTML = peekHTML(v);
   el.hidden = false;
-  document.body.style.overflow = 'hidden';
   if (peekState) peekState.shown = true;
 }
 function hidePeek() {
@@ -2650,7 +2710,6 @@ function hidePeek() {
   if (el && !el.hidden) {
     el.hidden = true;
     el.innerHTML = '';
-    if (overlay.hidden) document.body.style.overflow = '';
     suppressClickUntil = Date.now() + 500; // release must not become a tap
   }
   peekState = null;
@@ -2791,12 +2850,32 @@ function scheduleSimilarIndex() {
   if ('requestIdleCallback' in window) requestIdleCallback(build, { timeout: 5000 });
   else setTimeout(build, 2000);
 }
+let similarRenderSeq = 0;
 function renderSimilar(v) {
   if (!similarRow) return;
   similarFor = v.code;
   similarList = similarVideos(v, 100);
-  similarRow.innerHTML = similarList.map(cardHTML).join('');
+  // Chunked render: 100 cards + cover decodes in one go competed
+  // with the video start and, on return, with the home list paint
+  // (return stutter, 2026-12-15). First screenful now, the rest in
+  // idle chunks; a newer open/return cancels the remainder.
+  const seq = ++similarRenderSeq;
+  const list = similarList;
+  similarRow.innerHTML = list.slice(0, 12).map(cardHTML).join('');
   similarRow.scrollLeft = 0;
+  let at = 12;
+  const chunk = () => {
+    if (seq !== similarRenderSeq || similarFor !== v.code || overlay.hidden) return;
+    similarRow.insertAdjacentHTML('beforeend', list.slice(at, at + 22).map(cardHTML).join(''));
+    at += 22;
+    syncSimilarArrows();
+    if (at < list.length) scheduleChunk();
+  };
+  const scheduleChunk = () => {
+    if ('requestIdleCallback' in window) requestIdleCallback(chunk, { timeout: 900 });
+    else setTimeout(chunk, 120);
+  };
+  if (at < list.length) scheduleChunk();
   syncSimilarArrows();
   if (similarNote) similarNote.textContent = similarList.length ? `共 ${similarList.length} 部相似影片，左右滑一次換一整排。` : '';
   if (similarRefreshBtn) { similarRefreshBtn.disabled = !similarList.length || similarRefreshing; similarRefreshBtn.textContent = '全部更新串流'; }
