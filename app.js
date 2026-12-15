@@ -2841,17 +2841,28 @@ if (similarRow) {
   // One swipe replaces the whole screen (Jing, 2026-12-15): a
   // deliberate left/right swipe pages by exactly one visible width
   // and snaps to that page boundary, instead of scrolling one card.
+  // Page step = one screen of WHOLE cards: cards are sized so an
+  // integer number fits the row (see --similar-per in style.css),
+  // so stepping by per*(card+gap) lands exactly on a card boundary
+  // and no card is cut off at either edge (Jing, 2026-12-15).
+  const similarStep = () => {
+    const card = similarRow.querySelector('.card');
+    if (!card) return similarRow.clientWidth;
+    const gap = parseFloat(getComputedStyle(similarRow).columnGap) || 12;
+    const unit = card.getBoundingClientRect().width + gap;
+    const per = Math.max(1, Math.round((similarRow.clientWidth + gap) / unit));
+    return per * unit;
+  };
   const similarPageTo = (page) => {
-    const w = similarRow.clientWidth;
-    const max = Math.max(0, similarRow.scrollWidth - w);
-    const target = Math.min(max, Math.max(0, page * w));
+    const step = similarStep();
+    const max = Math.max(0, similarRow.scrollWidth - similarRow.clientWidth);
+    const target = Math.min(max, Math.max(0, page * step));
     similarRow.scrollTo({ left: target, behavior: 'smooth' });
   };
   // Round arrows: tap = one whole screen, same as one swipe.
   const arrowPage = (dir) => (e) => {
     e.stopPropagation();
-    const w = similarRow.clientWidth;
-    similarPageTo(Math.round(similarRow.scrollLeft / w) + dir);
+    similarPageTo(Math.round(similarRow.scrollLeft / similarStep()) + dir);
   };
   if (similarPrevBtn) similarPrevBtn.addEventListener('click', arrowPage(-1));
   if (similarNextBtn) similarNextBtn.addEventListener('click', arrowPage(1));
@@ -2874,8 +2885,8 @@ if (similarRow) {
       // Follow the finger, capped at one screen so release settles
       // on the adjacent page. touch-action: pan-y keeps vertical
       // page scroll native; horizontal is ours (no back/forward).
-      const w = similarRow.clientWidth;
-      similarRow.scrollLeft = similarDrag.sl - Math.max(-w, Math.min(w, dx));
+      const step = similarStep();
+      similarRow.scrollLeft = similarDrag.sl - Math.max(-step, Math.min(step, dx));
     }
     similarDrag.lx = e.clientX; similarDrag.lt = performance.now();
   }, { passive: true });
@@ -2885,8 +2896,7 @@ if (similarRow) {
     similarDrag = null;
     if (!d.moved) return;
     suppressClickUntil = Date.now() + 400;
-    const w = similarRow.clientWidth;
-    const startPage = Math.round(d.sl / w);
+    const startPage = Math.round(d.sl / similarStep());
     if (!e || e.type === 'pointercancel') { similarPageTo(startPage); return; }
     const dx = e.clientX - d.x;
     const dt = Math.max(1, performance.now() - d.lt);
@@ -2906,8 +2916,7 @@ if (similarRow) {
     const now = Date.now();
     if (now - similarWheelAt < 450) return;
     similarWheelAt = now;
-    const w = similarRow.clientWidth;
-    similarPageTo(Math.round(similarRow.scrollLeft / w) + (e.deltaX > 0 ? 1 : -1));
+    similarPageTo(Math.round(similarRow.scrollLeft / similarStep()) + (e.deltaX > 0 ? 1 : -1));
   }, { passive: false });
   similarRow.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
   similarRow.addEventListener('click', (e) => {
