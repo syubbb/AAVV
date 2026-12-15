@@ -339,9 +339,13 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
    Cards are the same .card as the home grid, fixed width. */
 .similar { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 14px; }
 .similar h3 { font-size: 15px; font-weight: 500; margin: 0 0 12px; color: #fff; }
-.similar-row { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-.similar-row .card { flex: 0 0 min(44vw, 176px); scroll-snap-align: start; content-visibility: visible; }
-.similar-row .thumb { touch-action: pan-x pan-y; }
+/* One swipe = one whole screen (Jing, 2026-12-15): no per-card
+   snap (that only moved one card); app.js pages by clientWidth and
+   snaps to a page boundary. touch-action pan-y leaves vertical
+   page scroll native while horizontal drags are handled in JS. */
+.similar-row { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; overscroll-behavior-x: contain; touch-action: pan-y; scrollbar-width: thin; }
+.similar-row .card { flex: 0 0 min(44vw, 176px); content-visibility: visible; }
+.similar-row .thumb { touch-action: pan-y; }
 .similar-refresh { margin-top: 4px; background: var(--accent); color: #fff; width: 100%; }
 .similar-refresh:disabled { opacity: .55; }
 .similar-note { font-size: 13px; color: var(--dim); margin: 8px 0 0; min-height: 18px; }

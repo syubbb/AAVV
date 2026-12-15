@@ -2738,7 +2738,7 @@ function renderSimilar(v) {
   similarList = similarVideos(v, 100);
   similarRow.innerHTML = similarList.map(cardHTML).join('');
   similarRow.scrollLeft = 0;
-  if (similarNote) similarNote.textContent = similarList.length ? `共 ${similarList.length} 部相似影片，左右拖曳查看。` : '';
+  if (similarNote) similarNote.textContent = similarList.length ? `共 ${similarList.length} 部相似影片，左右滑一次換一整排。` : '';
   if (similarRefreshBtn) { similarRefreshBtn.disabled = !similarList.length || similarRefreshing; similarRefreshBtn.textContent = '全部更新串流'; }
 }
 // 「全部更新串流」 for this row only: first pick up fresh tokens the
@@ -2821,9 +2821,18 @@ if (similarRefreshBtn) similarRefreshBtn.addEventListener('click', (e) => { e.st
 // the overlay swipe handler (see swipeTargetOk).
 let similarDrag = null;
 if (similarRow) {
+  // One swipe replaces the whole screen (Jing, 2026-12-15): a
+  // deliberate left/right swipe pages by exactly one visible width
+  // and snaps to that page boundary, instead of scrolling one card.
+  const similarPageTo = (page) => {
+    const w = similarRow.clientWidth;
+    const max = Math.max(0, similarRow.scrollWidth - w);
+    const target = Math.min(max, Math.max(0, page * w));
+    similarRow.scrollTo({ left: target, behavior: 'smooth' });
+  };
   similarRow.addEventListener('pointerdown', (e) => {
     const card = e.target.closest('.card');
-    similarDrag = { x: e.clientX, y: e.clientY, sl: similarRow.scrollLeft, moved: false, id: e.pointerId };
+    similarDrag = { x: e.clientX, y: e.clientY, sl: similarRow.scrollLeft, moved: false, id: e.pointerId, t: performance.now(), lx: e.clientX, lt: performance.now() };
     if (!card) return;
     prefetchPreview(card.dataset.code);
     hidePeek();
@@ -2835,16 +2844,45 @@ if (similarRow) {
     const dx = e.clientX - similarDrag.x;
     if (Math.abs(dx) > 8) {
       similarDrag.moved = true;
-      // Mouse drag scrolls manually; touch uses native pan-x.
-      if (e.pointerType === 'mouse') similarRow.scrollLeft = similarDrag.sl - dx;
+      hidePeek(); // dragging, not long-press
+      // Follow the finger, capped at one screen so release settles
+      // on the adjacent page. touch-action: pan-y keeps vertical
+      // page scroll native; horizontal is ours (no back/forward).
+      const w = similarRow.clientWidth;
+      similarRow.scrollLeft = similarDrag.sl - Math.max(-w, Math.min(w, dx));
     }
+    similarDrag.lx = e.clientX; similarDrag.lt = performance.now();
   }, { passive: true });
-  const endSimilarDrag = () => {
-    if (similarDrag && similarDrag.moved) suppressClickUntil = Date.now() + 400;
+  const endSimilarDrag = (e) => {
+    if (!similarDrag) return;
+    const d = similarDrag;
     similarDrag = null;
+    if (!d.moved) return;
+    suppressClickUntil = Date.now() + 400;
+    const w = similarRow.clientWidth;
+    const startPage = Math.round(d.sl / w);
+    if (!e || e.type === 'pointercancel') { similarPageTo(startPage); return; }
+    const dx = e.clientX - d.x;
+    const dt = Math.max(1, performance.now() - d.lt);
+    const vx = (e.clientX - d.lx) / dt; // px/ms at release
+    let dir = 0;
+    if (dx <= -40 || vx <= -0.3) dir = 1;       // swipe left → next screen
+    else if (dx >= 40 || vx >= 0.3) dir = -1;   // swipe right → previous screen
+    similarPageTo(startPage + dir);
   };
   similarRow.addEventListener('pointerup', endSimilarDrag);
   similarRow.addEventListener('pointercancel', endSimilarDrag);
+  // Trackpad / shift-wheel: one gesture, one screen (throttled).
+  let similarWheelAt = 0;
+  similarRow.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - similarWheelAt < 450) return;
+    similarWheelAt = now;
+    const w = similarRow.clientWidth;
+    similarPageTo(Math.round(similarRow.scrollLeft / w) + (e.deltaX > 0 ? 1 : -1));
+  }, { passive: false });
   similarRow.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
   similarRow.addEventListener('click', (e) => {
     e.stopPropagation(); // never let a recommendation tap reach the overlay's tap-outside-to-close
