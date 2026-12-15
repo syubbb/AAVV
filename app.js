@@ -243,7 +243,7 @@ function applyFilters() {
   else if (filters.sort === 'new') filtered.sort(byNew); // 最新發行
   else filtered.sort(bySeq); // 最近更新 (default): Jable listing order
   shown = 0;
-  filterBtn.textContent = '分類篩選';
+  filterBtn.textContent = '篩選';
   renderActiveFilters();
   renderPanelSelected();
   renderCounts();

@@ -38,14 +38,26 @@ body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--tex
 .sub-note { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--gold); background: rgba(245,197,24,.08); border: 1px solid rgba(245,197,24,.35); border-radius: var(--radius); padding: 8px 10px; }
 .sub-note[hidden] { display: none; }
 
-/* Header: sticky, two rows — row 1: 中文區/無碼區 + 分類篩選 + 更新串流
-   (compact on narrow phones so nothing wraps to a second row);
-   row 2: full-width search. Nothing is squeezed into one row, so on a
-   phone the search box and the filter button are never cut off. */
+/* Header: sticky — row 1: 中文區/無碼區 + 篩選 + 更新串流 + 登入/已登入
+   all on ONE line, login at the far right (Jing, 2026-12-15);
+   row 2: full-width search. Buttons shrink (font/padding scale with
+   viewport width on phones) instead of wrapping to a second row. */
 .topbar { position: sticky; top: 0; z-index: 30; background: rgba(11,11,15,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding-top: env(safe-area-inset-top); }
 .topbar-inner { max-width: 1152px; margin: 0 auto; padding: 8px 12px; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; column-gap: 8px; }
-.topbar-inner .btn { flex: 0 0 auto; }
-#filterBtn { margin-left: auto; }
+.topbar-inner .btn { flex: 0 1 auto; min-width: 0; }
+#sectionSeg { order: 1; }
+#filterBtn { order: 2; margin-left: auto; }
+#bulkRefreshBtn { order: 3; }
+#authBtn { order: 4; }
+@media (max-width: 600px) {
+  .topbar-inner { padding: 8px 10px; column-gap: 5px; }
+  .section-seg { gap: 4px; flex-wrap: nowrap; }
+  .section-seg .seg-btn, .topbar-inner > .btn {
+    font-size: clamp(11px, 3.4vw, 13px);
+    padding: 7px clamp(5px, 1.8vw, 9px);
+    white-space: nowrap;
+  }
+}
 /* font-size >=16px on every text input: iOS Safari auto-zooms the
    whole page when focusing an input smaller than 16px (Jing,
    2026-12-14: 輸入數字會造成版面放大，恢復原來尺寸很麻煩）. */
@@ -54,7 +66,7 @@ body { overflow-anchor: none; margin: 0; background: var(--bg); color: var(--tex
 /* Search wrapper: full-width second row of the top bar, so the input
    is never squeezed by the section switch or the filter button.
    The × clear button lives inside the input, right side */
-.search-wrap { flex: 1 1 100%; order: 3; min-width: 0; position: relative; display: flex; align-items: center; }
+.search-wrap { flex: 1 1 100%; order: 5; min-width: 0; position: relative; display: flex; align-items: center; }
 .search-wrap #searchInput { flex: 1 1 0; }
 /* Hide the browser's own search-field clear button so only ours shows */
 #searchInput::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }

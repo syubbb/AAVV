@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261215auth">
+<link rel="stylesheet" href="style.css?v=20261215topbar">
 </head>
 <body>
 <header class="topbar">
@@ -17,7 +17,7 @@
       <input id="searchInput" type="search" placeholder="搜尋番號、標題、女優…" aria-label="搜尋番號、標題或女優" autocomplete="off">
       <button id="clearSearchBtn" class="clear-search" type="button" aria-label="清除搜尋" title="清除搜尋" hidden>×</button>
     </div>
-    <button id="filterBtn" class="btn ghost" type="button">分類篩選</button>
+    <button id="filterBtn" class="btn ghost" type="button">篩選</button>
     <button id="bulkRefreshBtn" class="btn ghost" type="button">更新串流</button>
   </div>
   <!-- (2026-12-14) Jing: this top selected-filters strip is no longer
@@ -217,7 +217,7 @@
 <!-- Long-press peek: detail-screen preview while a card is held,
      release restores the list (pointer-events none, see app.js). -->
 <div id="peekOverlay" class="overlay peek-overlay" hidden></div>
-<script src="app.js?v=20261215auth"></script>
+<script src="app.js?v=20261215topbar"></script>
 <script src="auth-config.js?v=20261215auth"></script>
 <script src="auth.js?v=20261215auth"></script>
 <div id="navToast" class="nav-toast" hidden></div>
