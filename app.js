@@ -1811,7 +1811,7 @@ function saveCurrentProgress() {
 // The list itself supports the same two swipes, so after swiping back
 // to the list you can swipe left to go forward into the video again.
 let swipeStart = null;
-function swipeTargetOk(t) { return !!t.closest && !t.closest('.timebar, input, select, textarea, .similar-row'); }
+function swipeTargetOk(t) { return !!t.closest && !t.closest('.timebar, input, select, textarea, .similar-row, .similar-arrow'); }
 overlay.addEventListener('pointerdown', (e) => {
   if (overlay.hidden || !swipeTargetOk(e.target)) return;
   swipeStart = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
@@ -2635,6 +2635,13 @@ window.addEventListener('blur', hidePeek);
 // refreshes this row's streams (published shards first, then the
 // per-video proxy mint for whatever is still expired).
 const similarRow = $('similarRow'), similarRefreshBtn = $('similarRefreshBtn'), similarNote = $('similarNote');
+const similarPrevBtn = $('similarPrevBtn'), similarNextBtn = $('similarNextBtn');
+function syncSimilarArrows() {
+  if (!similarRow) return;
+  const max = Math.max(0, similarRow.scrollWidth - similarRow.clientWidth);
+  if (similarPrevBtn) similarPrevBtn.disabled = similarRow.scrollLeft <= 2;
+  if (similarNextBtn) similarNextBtn.disabled = similarRow.scrollLeft >= max - 2;
+}
 let similarList = [], similarFor = null, similarRefreshing = false;
 const similarIndexCache = {}; // section -> { df: Map, grams: Map<code,Set>, size }
 const SIMILAR_STOP = new Set(['中文字幕', '英文字幕', '中文', '字幕', '影片', '的', '了', '和', '與', '在', '是', '我', '你', '他', '她', '們', '這', '那', '有', '被', '讓', '把', '到', '上', '下', '中', '裡', '後', '前', '時', '日', '年', '月', '大', '小', '超', '最', '更', '很', '都', '也', '就', '要', '會', '能', '可', '以', '為', '之', '及', '或', '而', '但', '卻', '還', '又', '再', '已經', '一個', '自己', '什麼', '怎麼', '這樣', '那樣', '真的', '完全', '非常', '特別']);
@@ -2738,6 +2745,7 @@ function renderSimilar(v) {
   similarList = similarVideos(v, 100);
   similarRow.innerHTML = similarList.map(cardHTML).join('');
   similarRow.scrollLeft = 0;
+  syncSimilarArrows();
   if (similarNote) similarNote.textContent = similarList.length ? `共 ${similarList.length} 部相似影片，左右滑一次換一整排。` : '';
   if (similarRefreshBtn) { similarRefreshBtn.disabled = !similarList.length || similarRefreshing; similarRefreshBtn.textContent = '全部更新串流'; }
 }
@@ -2830,6 +2838,15 @@ if (similarRow) {
     const target = Math.min(max, Math.max(0, page * w));
     similarRow.scrollTo({ left: target, behavior: 'smooth' });
   };
+  // Round arrows: tap = one whole screen, same as one swipe.
+  const arrowPage = (dir) => (e) => {
+    e.stopPropagation();
+    const w = similarRow.clientWidth;
+    similarPageTo(Math.round(similarRow.scrollLeft / w) + dir);
+  };
+  if (similarPrevBtn) similarPrevBtn.addEventListener('click', arrowPage(-1));
+  if (similarNextBtn) similarNextBtn.addEventListener('click', arrowPage(1));
+  similarRow.addEventListener('scroll', syncSimilarArrows, { passive: true });
   similarRow.addEventListener('pointerdown', (e) => {
     const card = e.target.closest('.card');
     similarDrag = { x: e.clientX, y: e.clientY, sl: similarRow.scrollLeft, moved: false, id: e.pointerId, t: performance.now(), lx: e.clientX, lt: performance.now() };

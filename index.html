@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261215similarpage">
+<link rel="stylesheet" href="style.css?v=20261215similarpage2">
 </head>
 <body>
 <header class="topbar">
@@ -211,7 +211,11 @@
            must never trigger the detail page's swipe back/forward. -->
       <div id="pSimilar" class="similar">
         <h3>相似推薦</h3>
-        <div id="similarRow" class="similar-row" aria-label="相似推薦，可左右拖曳"></div>
+        <div class="similar-wrap">
+          <div id="similarRow" class="similar-row" aria-label="相似推薦，左右滑一次換一整排"></div>
+          <button id="similarPrevBtn" class="similar-arrow similar-arrow-prev" type="button" aria-label="上一排相似推薦">‹</button>
+          <button id="similarNextBtn" class="similar-arrow similar-arrow-next" type="button" aria-label="下一排相似推薦">›</button>
+        </div>
         <button id="similarRefreshBtn" class="btn similar-refresh" type="button">全部更新串流</button>
         <p id="similarNote" class="similar-note"></p>
       </div>
@@ -227,7 +231,7 @@
 <!-- Long-press peek: detail-screen preview while a card is held,
      release restores the list (pointer-events none, see app.js). -->
 <div id="peekOverlay" class="overlay peek-overlay" hidden></div>
-<script src="app.js?v=20261215similarpage"></script>
+<script src="app.js?v=20261215similarpage2"></script>
 <script src="auth-config.js?v=20261215auth"></script>
 <script src="auth.js?v=20261215auth"></script>
 <div id="navToast" class="nav-toast" hidden></div>
