@@ -939,6 +939,7 @@ function openVideo(code, opts = {}) {
   setSeekUI(0);
   timeLabel.textContent = '0:00:00 / 0:00:00';
   showControls(); // controls start visible when a video opens
+  renderSimilar(v); // 相似推薦 row above the comments (Jing, 2026-12-15)
   loadComments(v); // other people's comments from the Jable page, under the details
   loadStream(v);
 }
@@ -1810,7 +1811,7 @@ function saveCurrentProgress() {
 // The list itself supports the same two swipes, so after swiping back
 // to the list you can swipe left to go forward into the video again.
 let swipeStart = null;
-function swipeTargetOk(t) { return !!t.closest && !t.closest('.timebar, input, select, textarea'); }
+function swipeTargetOk(t) { return !!t.closest && !t.closest('.timebar, input, select, textarea, .similar-row'); }
 overlay.addEventListener('pointerdown', (e) => {
   if (overlay.hidden || !swipeTargetOk(e.target)) return;
   swipeStart = { x: e.clientX, y: e.clientY, t: Date.now(), id: e.pointerId };
@@ -2220,10 +2221,12 @@ function makePreviewVideo(v) {
 // and muted as a warm-up — nothing visible changes — and openPreview()
 // claims it later by moving the already-buffering video into the thumb,
 // so the frame is there at once. Returns the entry, or null.
-async function startPreview(code, shown) {
+async function startPreview(code, shown, cardEl) {
   const v = videos.find((x) => x.code === code);
   if (!v) return null;
-  const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`);
+  // cardEl: the exact card tapped — the 相似推薦 row reuses previews,
+  // and the same code may also exist as a (hidden) grid card.
+  const card = cardEl || grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`);
   if (!card) return null;
   if (previews.has(code)) return previews.get(code);
   // The highlight start, known up front from the stored duration — no
@@ -2379,7 +2382,7 @@ async function startPreview(code, shown) {
 // warming (its preview was pre-started detached — see warmPreview), the
 // tap claims it: the already-buffering video moves into the thumb, so
 // the frame is there at once instead of starting to load now.
-async function openPreview(code) {
+async function openPreview(code, cardEl) {
   const existing = previews.get(code);
   if (existing) {
     if (!existing.warming) return; // already previewing here
@@ -2388,7 +2391,7 @@ async function openPreview(code) {
     // grid's cards while the entry was warming detached), so look the
     // LIVE card up again instead of trusting the saved element —
     // otherwise the video lands in a detached thumb and nothing shows.
-    const card = grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`) || existing.card;
+    const card = cardEl || grid.querySelector(`.card[data-code="${CSS.escape(code)}"]`) || existing.card;
     const thumb = card.querySelector('.thumb');
     if (thumb) { thumb.innerHTML = ''; thumb.appendChild(existing.video); }
     existing.card = card; existing.thumb = thumb;
@@ -2397,7 +2400,7 @@ async function openPreview(code) {
     setMediaTitle(true);
     return;
   }
-  startPreview(code, true);
+  startPreview(code, true, cardEl);
 }
 // Tap feedback (Jing, 2026-12-14): wobble the tapped cover once so the
 // tap is felt before the first preview frame arrives. The class is
@@ -2615,6 +2618,246 @@ window.addEventListener('pointermove', (e) => {
 window.addEventListener('pointerup', hidePeek);
 window.addEventListener('pointercancel', hidePeek);
 window.addEventListener('blur', hidePeek);
+
+// ---------- Similar recommendations （相似推薦， Jing, 2026-12-15) ----------
+// Detail page, above the comments: ONE horizontal drag-scroll row of
+// up to 100 videos similar to the one being watched — Jing likes a
+// theme but does not know what else exists. Ranking is title-first:
+// shared title keywords (CJK bigrams/trigrams + latin words, weighted
+// by rarity across the catalog) dominate, then shared tags/genres,
+// same actress, same maker. Self and same-番號 duplicates are
+// excluded. Cards behave exactly like home cards: tap cover =
+// preview in place, tap again / tap body = open that video,
+// long-press = detail peek. Dragging the row scrolls the row only:
+// swipeTargetOk() ignores touches starting in .similar-row, so the
+// detail page's swipe back/forward never fires from here, and a
+// drag suppresses the trailing tap. Below the row, 「全部更新串流」
+// refreshes this row's streams (published shards first, then the
+// per-video proxy mint for whatever is still expired).
+const similarRow = $('similarRow'), similarRefreshBtn = $('similarRefreshBtn'), similarNote = $('similarNote');
+let similarList = [], similarFor = null, similarRefreshing = false;
+const similarIndexCache = {}; // section -> { df: Map, grams: Map<code,Set>, size }
+const SIMILAR_STOP = new Set(['中文字幕', '英文字幕', '中文', '字幕', '影片', '的', '了', '和', '與', '在', '是', '我', '你', '他', '她', '們', '這', '那', '有', '被', '讓', '把', '到', '上', '下', '中', '裡', '後', '前', '時', '日', '年', '月', '大', '小', '超', '最', '更', '很', '都', '也', '就', '要', '會', '能', '可', '以', '為', '之', '及', '或', '而', '但', '卻', '還', '又', '再', '已經', '一個', '自己', '什麼', '怎麼', '這樣', '那樣', '真的', '完全', '非常', '特別']);
+function titleGrams(v) {
+  const grams = new Set();
+  const text = `${v.title_zh || ''} ${v.title_jp || ''}`.toLowerCase().normalize('NFKC');
+  for (const run of text.match(/[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff]+/g) || []) {
+    for (let n = 2; n <= 3; n++) {
+      for (let i = 0; i + n <= run.length; i++) {
+        const g = run.slice(i, i + n);
+        if (!SIMILAR_STOP.has(g)) grams.add(g);
+      }
+    }
+  }
+  for (const w of text.match(/[a-z][a-z0-9]{2,}/g) || []) {
+    if (!SIMILAR_STOP.has(w)) grams.add(w);
+  }
+  return grams;
+}
+function similarIndex() {
+  const cat = catalogs[section] || [];
+  const hit = similarIndexCache[section];
+  if (hit && hit.size === cat.length) return hit;
+  const df = new Map(), grams = new Map();
+  for (const v of cat) {
+    const g = titleGrams(v);
+    grams.set(v.code, g);
+    for (const x of g) df.set(x, (df.get(x) || 0) + 1);
+  }
+  const idx = { df, grams, size: cat.length };
+  similarIndexCache[section] = idx;
+  return idx;
+}
+function similarVideos(v, limit = 100) {
+  const cat = catalogs[section] || [];
+  if (!cat.length) return [];
+  const { df, grams } = similarIndex();
+  const mine = grams.get(v.code) || titleGrams(v);
+  const myTags = new Set([...jableTagsOf(v), ...(v.genres || [])].filter((t) => t !== '中文字幕' && t !== '英文字幕'));
+  const myActresses = new Set(v.actresses || []);
+  const selfBase = displayCode(v).toUpperCase();
+  const seen = new Set([selfBase]);
+  const scored = [];
+  for (const c of cat) {
+    if (c.code === v.code) continue;
+    const base = displayCode(c).toUpperCase();
+    if (seen.has(base)) continue;
+    let score = 0;
+    const cg = grams.get(c.code);
+    if (cg && mine.size) {
+      let shared = 0;
+      for (const g of mine) {
+        if (!cg.has(g)) continue;
+        // Rarity weight: a keyword in 20 titles says far more about
+        // theme than one in 5,000. Trigrams count extra.
+        shared += Math.log(1 + cat.length / (df.get(g) || 1)) * (g.length >= 3 ? 1.6 : 1);
+      }
+      score += shared / Math.sqrt(mine.size); // normalise long titles
+    }
+    let tagHits = 0;
+    for (const t of [...jableTagsOf(c), ...(c.genres || [])]) {
+      if (myTags.has(t)) tagHits++;
+    }
+    score += Math.min(tagHits, 8) * 1.5;
+    if ((c.actresses || []).some((a) => myActresses.has(a))) score += 6;
+    if (v.maker && c.maker === v.maker) score += 2;
+    if (score > 0) scored.push({ c, score });
+  }
+  scored.sort((a, b) => b.score - a.score || bySeq(a.c, b.c));
+  const out = [];
+  for (const { c } of scored) {
+    const base = displayCode(c).toUpperCase();
+    if (seen.has(base)) continue;
+    seen.add(base);
+    out.push(c);
+    if (out.length >= limit) break;
+  }
+  // Always offer a full row when the catalog has enough videos:
+  // fill any remainder with the newest others (still no self/dupes).
+  if (out.length < limit) {
+    for (const c of [...cat].sort(bySeq)) {
+      const base = displayCode(c).toUpperCase();
+      if (seen.has(base)) continue;
+      seen.add(base);
+      out.push(c);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
+}
+// Pre-build the title-keyword index in idle time after the catalog
+// loads, so the first detail open does not pay for scanning 21k titles.
+function scheduleSimilarIndex() {
+  const build = () => { try { similarIndex(); } catch (e) { /* built on demand instead */ } };
+  if ('requestIdleCallback' in window) requestIdleCallback(build, { timeout: 5000 });
+  else setTimeout(build, 2000);
+}
+function renderSimilar(v) {
+  if (!similarRow) return;
+  similarFor = v.code;
+  similarList = similarVideos(v, 100);
+  similarRow.innerHTML = similarList.map(cardHTML).join('');
+  similarRow.scrollLeft = 0;
+  if (similarNote) similarNote.textContent = similarList.length ? `共 ${similarList.length} 部相似影片，左右拖曳查看。` : '';
+  if (similarRefreshBtn) { similarRefreshBtn.disabled = !similarList.length || similarRefreshing; similarRefreshBtn.textContent = '全部更新串流'; }
+}
+// 「全部更新串流」 for this row only: first pick up fresh tokens the
+// sync already published (one fetch per shard this row touches),
+// then mint fresh tokens via the proxy for whatever is still
+// expired, 3 at a time, with honest progress. Live streams are
+// left alone.
+async function refreshSimilarStreams() {
+  if (similarRefreshing || !similarList.length) return;
+  similarRefreshing = true;
+  const forCode = similarFor;
+  const list = similarList.slice();
+  const btn = similarRefreshBtn, note = similarNote;
+  if (btn) { btn.disabled = true; btn.textContent = '更新中…'; }
+  const say = (msg) => { if (note && similarFor === forCode) note.textContent = msg; };
+  let renewed = 0, done = 0;
+  const live = (x) => x.stream_url && !streamExpired(x);
+  try {
+    const dead = list.filter((x) => !live(x));
+    if (!dead.length) { say(`這排 ${list.length} 部串流都是新的，不用更新。`); return; }
+    say(`正在更新這排串流… 已處理 0／${dead.length} 部（共 ${list.length} 部）`);
+    // Phase 1: published shards, grouped so each shard fetches once.
+    try {
+      const man = await fetchJsonWithRetry((section === 'en' ? 'data/en-manifest.json' : 'data/manifest.json') + '?t=' + Date.now());
+      const parts = man && Array.isArray(man.parts) ? man.parts : null;
+      if (parts) {
+        const cat = catalogs[section] || [];
+        const byPart = new Map();
+        for (const x of dead) {
+          const pi = Math.floor(cat.indexOf(x) / PART_SIZE);
+          if (pi >= 0 && parts[pi]) {
+            if (!byPart.has(pi)) byPart.set(pi, []);
+            byPart.get(pi).push(x);
+          }
+        }
+        for (const [pi, targets] of byPart) {
+          let chunk = null;
+          try { chunk = await fetchJsonWithRetry(parts[pi] + '?t=' + Date.now()); } catch (e) { /* proxy phase below */ }
+          if (Array.isArray(chunk)) {
+            const freshByCode = new Map(chunk.map((x) => [x.code, x]));
+            for (const x of targets) {
+              const fresh = freshByCode.get(x.code);
+              if (fresh && fresh.stream_url && fresh.stream_url !== x.stream_url
+                && !(fresh.stream_expires_at && fresh.stream_expires_at * 1000 < Date.now() + 60 * 1000)) {
+                x.stream_url = fresh.stream_url;
+                x.stream_expires_at = fresh.stream_expires_at;
+                previewStreamCache.delete(x.code);
+                renewed++;
+              }
+            }
+          }
+          done = dead.filter(live).length;
+          say(`正在更新這排串流… 已處理 ${done}／${dead.length} 部 · 已更新 ${renewed} 部`);
+        }
+      }
+    } catch (e) { /* proxy phase below still runs */ }
+    // Phase 2: proxy-mint whatever is still expired.
+    const queue = dead.filter((x) => !live(x));
+    const worker = async () => {
+      while (queue.length) {
+        const x = queue.shift();
+        if (await refreshSingleViaProxy(x)) { previewStreamCache.delete(x.code); renewed++; }
+        done = dead.filter(live).length;
+        say(`正在更新這排串流… 已處理 ${done}／${dead.length} 部 · 已更新 ${renewed} 部`);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const stillDead = list.filter((x) => !live(x)).length;
+    say(stillDead
+      ? `更新完成：已更新 ${renewed} 部，仍有 ${stillDead} 部串流失效（點開該部會再自動更新）。`
+      : `更新完成：這排 ${list.length} 部串流都可用（更新了 ${renewed} 部）。`);
+  } finally {
+    similarRefreshing = false;
+    if (btn && similarFor === forCode) { btn.disabled = false; btn.textContent = '全部更新串流'; }
+  }
+}
+if (similarRefreshBtn) similarRefreshBtn.addEventListener('click', (e) => { e.stopPropagation(); refreshSimilarStreams(); });
+// Row wiring: same tap/long-press behaviour as home cards, plus
+// drag-to-scroll that suppresses the trailing tap and never reaches
+// the overlay swipe handler (see swipeTargetOk).
+let similarDrag = null;
+if (similarRow) {
+  similarRow.addEventListener('pointerdown', (e) => {
+    const card = e.target.closest('.card');
+    similarDrag = { x: e.clientX, y: e.clientY, sl: similarRow.scrollLeft, moved: false, id: e.pointerId };
+    if (!card) return;
+    prefetchPreview(card.dataset.code);
+    hidePeek();
+    peekState = { code: card.dataset.code, x: e.clientX, y: e.clientY, shown: false };
+    peekTimer = setTimeout(() => { if (peekState) showPeek(peekState.code); }, 450);
+  });
+  similarRow.addEventListener('pointermove', (e) => {
+    if (!similarDrag || e.pointerId !== similarDrag.id) return;
+    const dx = e.clientX - similarDrag.x;
+    if (Math.abs(dx) > 8) {
+      similarDrag.moved = true;
+      // Mouse drag scrolls manually; touch uses native pan-x.
+      if (e.pointerType === 'mouse') similarRow.scrollLeft = similarDrag.sl - dx;
+    }
+  }, { passive: true });
+  const endSimilarDrag = () => {
+    if (similarDrag && similarDrag.moved) suppressClickUntil = Date.now() + 400;
+    similarDrag = null;
+  };
+  similarRow.addEventListener('pointerup', endSimilarDrag);
+  similarRow.addEventListener('pointercancel', endSimilarDrag);
+  similarRow.addEventListener('contextmenu', (e) => { if (e.target.closest('.card')) e.preventDefault(); });
+  similarRow.addEventListener('click', (e) => {
+    e.stopPropagation(); // never let a recommendation tap reach the overlay's tap-outside-to-close
+    if (Date.now() < suppressClickUntil) return; // drag / long-press release
+    const card = e.target.closest('.card');
+    if (!card) return;
+    const code = card.dataset.code;
+    const pe = previews.get(code);
+    if (pe && !pe.warming) { openVideo(code); return; }
+    if (e.target.closest('.thumb')) { openPreview(code, card); return; }
+    openVideo(code);
+  });
+}
 
 // ---------- Grid wiring ----------
 // First tap on a cover plays the preview in place; a second tap on the
@@ -2842,6 +3085,7 @@ async function loadCatalog() {
     if (!videos.length) throw new Error('empty catalog');
     buildFacets();
     applyFilters();
+    scheduleSimilarIndex();
   } catch (e) {
     grid.innerHTML = '<p class="empty">片單載入失敗，請重新整理頁面再試一次。</p>';
     countLine.textContent = '';

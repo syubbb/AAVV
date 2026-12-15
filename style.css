@@ -331,6 +331,21 @@ video::cue { font-size: 15px; line-height: 1.35; color: #fff; background-color: 
 .meta dd.release-row .single-refresh-btn { margin-left: auto; background: var(--accent); color: #fff; padding: 6px 12px; font-size: 13px; }
 .single-refresh-note { color: var(--dim); font-size: 13px; }
 
+/* Similar recommendations (Jing, 2026-12-15): ONE horizontal row,
+   drag/scroll left-right, above the comments. The row owns its
+   horizontal gesture (pan-x + overscroll contain) so dragging it
+   never becomes the detail page's swipe back/forward, and the
+   swipe handler in app.js ignores touches starting in this row.
+   Cards are the same .card as the home grid, fixed width. */
+.similar { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 14px; }
+.similar h3 { font-size: 15px; font-weight: 500; margin: 0 0 12px; color: #fff; }
+.similar-row { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; scroll-snap-type: x proximity; overscroll-behavior-x: contain; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.similar-row .card { flex: 0 0 min(44vw, 176px); scroll-snap-align: start; content-visibility: visible; }
+.similar-row .thumb { touch-action: pan-x pan-y; }
+.similar-refresh { margin-top: 4px; background: var(--accent); color: #fff; width: 100%; }
+.similar-refresh:disabled { opacity: .55; }
+.similar-note { font-size: 13px; color: var(--dim); margin: 8px 0 0; min-height: 18px; }
+
 /* Comments from the Jable detail page (Jing, 2026-12-14): other
    people's comments under each video, original text as posted. */
 .comments { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 14px; }

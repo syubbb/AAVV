@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>目前播放影片中...</title>
-<link rel="stylesheet" href="style.css?v=20261215topbar">
+<link rel="stylesheet" href="style.css?v=20261215similar">
 </head>
 <body>
 <header class="topbar">
@@ -205,6 +205,16 @@
         <button id="watchedBtn" class="btn" type="button">標記為已看</button>
         <a id="sourceLink" href="#" target="_blank" rel="noopener">MissAV 原始頁面</a>
       </div>
+      <!-- Similar recommendations (Jing, 2026-12-15): one horizontal
+           drag-scroll row (max 100) above the comments, ranked by
+           title-keyword similarity + tags/actress. Dragging this row
+           must never trigger the detail page's swipe back/forward. -->
+      <div id="pSimilar" class="similar">
+        <h3>相似推薦</h3>
+        <div id="similarRow" class="similar-row" aria-label="相似推薦，可左右拖曳"></div>
+        <button id="similarRefreshBtn" class="btn similar-refresh" type="button">全部更新串流</button>
+        <p id="similarNote" class="similar-note"></p>
+      </div>
       <div id="pComments" class="comments">
         <h3 id="commentsTitle">留言</h3>
         <div id="commentsList"></div>
@@ -217,7 +227,7 @@
 <!-- Long-press peek: detail-screen preview while a card is held,
      release restores the list (pointer-events none, see app.js). -->
 <div id="peekOverlay" class="overlay peek-overlay" hidden></div>
-<script src="app.js?v=20261215topbar"></script>
+<script src="app.js?v=20261215similar"></script>
 <script src="auth-config.js?v=20261215auth"></script>
 <script src="auth.js?v=20261215auth"></script>
 <div id="navToast" class="nav-toast" hidden></div>
