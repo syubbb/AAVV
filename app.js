@@ -2009,17 +2009,28 @@ seekTrack.addEventListener('keydown', (e) => {
 });
 document.querySelectorAll('.quick-jumps button').forEach((b) => b.addEventListener('click', () => { seekBy(Number(b.dataset.jump)); }));
 
-// Jump input: typing digits auto-inserts colons (10146 -> 1:01:46).
+// Jump input: digits fill H:MM:SS from the right (10146 -> 1:01:46,
+// 0 -> 0:00:00). Reformat on EVERY input, including once colons are
+// present — formatting only all-digit values let later digits pile up
+// after the colon (0:000000). Backspace shifts digits right again.
 function formatJumpDigits(raw) {
-  const digits = raw.replace(/\D/g, '').slice(0, 6);
+  const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 4) return digits.slice(0, digits.length - 2) + ':' + digits.slice(-2);
-  return digits.slice(0, digits.length - 4) + ':' + digits.slice(-4, -2) + ':' + digits.slice(-2);
+  const sig = digits.replace(/^0+/, '').slice(-6);
+  if (!sig) return '0:00:00';
+  const p = sig.padStart(6, '0');
+  return `${Number(p.slice(0, 2))}:${p.slice(2, 4)}:${p.slice(4, 6)}`;
 }
-jumpInput.addEventListener('input', () => {
+jumpInput.addEventListener('input', (e) => {
   const v = jumpInput.value;
-  if (/^\d+$/.test(v.replace(/\s/g, ''))) jumpInput.value = formatJumpDigits(v);
+  // Deleting from 0:00:00 clears the box instead of reformatting to itself.
+  if (e.inputType && e.inputType.startsWith('delete') && !/[1-9]/.test(v)) {
+    jumpInput.value = '';
+  } else {
+    jumpInput.value = formatJumpDigits(v);
+    const end = jumpInput.value.length;
+    try { jumpInput.setSelectionRange(end, end); } catch (_) {}
+  }
   jumpError.hidden = true;
 });
 function doJump() {
@@ -2034,10 +2045,8 @@ function doJump() {
   if (parts.length === 2) sec = parts[0] * 60 + parts[1];
   else if (parts.length === 3) sec = parts[0] * 3600 + parts[1] * 60 + parts[2];
   else sec = parts[0];
-  if ((parts.length > 1 && parts[parts.length - 1] >= 60) || (parts.length === 3 && parts[1] >= 60)) {
-    jumpError.textContent = '時間格式不正確，直接打數字就好，例如 10146 會跳到 1:01:46';
-    jumpError.hidden = false; return;
-  }
+  // Minutes/seconds >= 60 (e.g. typing 90 -> 0:00:90) just carry over
+  // in the total instead of erroring.
   if (!video.duration) { jumpError.textContent = '影片還沒載入，稍後再試'; jumpError.hidden = false; return; }
   video.currentTime = Math.min(sec, video.duration);
   video.play().catch(() => {});
