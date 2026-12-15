@@ -106,9 +106,26 @@ const savedStore = {
   en: new Set(JSON.parse(localStorage.getItem(LS_SAVED_EN) || '[]')),
 };
 let savedSet = savedStore[section];
-const saveSaved = () => { try { localStorage.setItem(section === 'en' ? LS_SAVED_EN : LS_SAVED, JSON.stringify([...savedSet])); } catch (e) { /* ignore */ } };
-const saveWatched = () => localStorage.setItem(section === 'en' ? LS_WATCHED_EN : LS_WATCHED, JSON.stringify([...watchedSet]));
-const saveProgress = () => localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap));
+const syncListeners = [];
+const notifySync = () => syncListeners.forEach((fn) => { try { fn(); } catch (e) {} });
+const saveSaved = () => { try { localStorage.setItem(section === 'en' ? LS_SAVED_EN : LS_SAVED, JSON.stringify([...savedSet])); } catch (e) { /* ignore */ } notifySync(); };
+const saveWatched = () => { localStorage.setItem(section === 'en' ? LS_WATCHED_EN : LS_WATCHED, JSON.stringify([...watchedSet])); notifySync(); };
+const saveProgress = () => { localStorage.setItem(section === 'en' ? LS_PROGRESS_EN : LS_PROGRESS, JSON.stringify(progressMap)); notifySync(); };
+// Bridge for auth.js (Supabase login sync): exposes both sections'
+// saved/watched/progress stores. Unauthenticated use stays local-only.
+window.AAVVSyncBridge = {
+  stores: { savedStore, watchedStore, progressStore },
+  onChange: (fn) => syncListeners.push(fn),
+  persistAll: () => {
+    localStorage.setItem(LS_SAVED, JSON.stringify([...savedStore.zh]));
+    localStorage.setItem(LS_SAVED_EN, JSON.stringify([...savedStore.en]));
+    localStorage.setItem(LS_WATCHED, JSON.stringify([...watchedStore.zh]));
+    localStorage.setItem(LS_WATCHED_EN, JSON.stringify([...watchedStore.en]));
+    localStorage.setItem(LS_PROGRESS, JSON.stringify(progressStore.zh));
+    localStorage.setItem(LS_PROGRESS_EN, JSON.stringify(progressStore.en));
+  },
+  refresh: () => { try { renderCounts(); applyFilters(); updateSaveBtn(); updateWatchedBtn(); } catch (e) {} },
+};
 
 const filters = { q: '', jtags: new Set(), actress: '', watched: 'all', saved: 'all', dur: 'all', sort: 'updated' };
 // 2026-12-13: filter groups 熱門類型 / 發行商 / 導演 / 標籤 removed,
