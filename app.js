@@ -62,6 +62,9 @@ let viewPage = 1; // page at the top of the viewport — the pager follows
 // the scroll position, not the last jump target (Jing, 2026-12-14)
 let winStart = 0; // start index of the loaded window; grid holds filtered[winStart..shown]
 let lastScrollY = 0; // scroll direction: auto-prepend only on a real upward scroll, never on jump landing
+let lastScrollAt = 0; // last list scroll time: idle cleanup waits for a quiet moment
+let warmHoldUntil = 0; // no preview warm-up until this time (set when returning to the list)
+let restoreScrollUntil = 0; // ignore auto-expand for the programmatic scroll restore on return
 let current = null;
 let hls = null;
 let hideTimer = null;
@@ -613,6 +616,7 @@ function gotoPage(p) {
 let autoExpandQueued = false;
 function maybeAutoExpand(dir) {
   if (autoExpandQueued || jumpFilling || !overlay.hidden) return;
+  if (Date.now() < restoreScrollUntil) return; // the return scroll itself must not render a new page
   if (!filtered.length || !grid.children.length) return;
   if (grid.children.length !== shown - winStart) return;
   const rect = grid.getBoundingClientRect();
@@ -662,6 +666,7 @@ function updateViewPageFromScroll() {
 window.addEventListener('scroll', () => {
   const dir = window.scrollY - lastScrollY;
   lastScrollY = window.scrollY;
+  lastScrollAt = Date.now();
   scheduleScrollThumb();
   const thumb = $('scrollThumb');
   if (thumb) {
@@ -1745,7 +1750,39 @@ function closePlayerUI() {
   document.body.style.overflow = '';
   current = null;
   setMediaTitle(false);
+  // Returning to the list must be smooth (Jing, 2026-12-15: 上一頁後
+  // 回到首頁會突然卡頓). Two background jobs used to fire right after
+  // the return and compete with the list's first frames on the phone:
+  // preview warm-up (600ms after the restore scroll, it starts two
+  // detached HLS videos fetching + decoding) and the detail page's
+  // 100 similar cards / comment avatars still downloading and
+  // decoding inside the hidden overlay. Hold warm-up for a few
+  // seconds, and drop the detail DOM in a quiet idle moment (it is
+  // rebuilt by renderSimilar/renderComments on the next open).
+  warmHoldUntil = Date.now() + 3000;
+  restoreScrollUntil = Date.now() + 500;
+  clearTimeout(warmTimer);
   window.scrollTo(0, listScrollY);
+  scheduleDetailCleanup();
+}
+// Drop the hidden detail page's heavy DOM (100 similar cards with
+// cover images + comment avatars) once the list is quiet, so their
+// image downloads/decodes stop competing with home scrolling. Only
+// while the overlay stays hidden — reopening rebuilds everything.
+let detailCleanupTimer = null;
+function scheduleDetailCleanup() {
+  clearTimeout(detailCleanupTimer);
+  const run = () => {
+    if (!overlay.hidden) return; // reopened meanwhile: keep the DOM
+    if (Date.now() - lastScrollAt < 500) { detailCleanupTimer = setTimeout(run, 600); return; }
+    for (const [code, e] of [...previews]) {
+      if (e.card && typeof similarRow !== 'undefined' && similarRow && similarRow.contains(e.card)) closePreview(code, false);
+    }
+    if (typeof similarRow !== 'undefined' && similarRow) similarRow.innerHTML = '';
+    const cl = $('commentsList'); if (cl) cl.innerHTML = '';
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2500 });
+  else detailCleanupTimer = setTimeout(run, 1200);
 }
 // "Back one action": in the player this is ← 返回 / right swipe / Esc /
 // tapping the overlay background. It steps back in the real browser
@@ -2470,7 +2507,13 @@ function warmVisiblePreviews() {
     if (warmPreview(card.dataset.code)) warming++;
   }
 }
-function scheduleWarm() { clearTimeout(warmTimer); warmTimer = setTimeout(warmVisiblePreviews, 600); }
+function scheduleWarm() {
+  clearTimeout(warmTimer);
+  // After returning from a video, warm-up waits out warmHoldUntil so
+  // its detached preview fetches/decodes never stutter the home list.
+  const delay = Math.max(600, warmHoldUntil - Date.now());
+  warmTimer = setTimeout(warmVisiblePreviews, delay);
+}
 window.addEventListener('scroll', scheduleWarm, { passive: true });
 function closePreview(code, suppress = true) {
   const entry = previews.get(code);
