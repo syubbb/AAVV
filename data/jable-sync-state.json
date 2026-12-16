@@ -3,11 +3,11 @@
   "totalPages": 900,
   "pendingSlugs": [],
   "done": false,
-  "lastRun": "2026-12-15T10:16:16.448Z",
-  "total": 21571,
-  "jableCount": 21571,
+  "lastRun": "2026-12-16T10:16:31.269Z",
+  "total": 21581,
+  "jableCount": 21581,
   "replacedTotal": 3458,
-  "withCover": 21571,
-  "withStream": 21562,
-  "jableWithStream": 21562
+  "withCover": 21581,
+  "withStream": 21572,
+  "jableWithStream": 21572
 }
