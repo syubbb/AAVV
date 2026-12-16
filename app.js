@@ -213,15 +213,34 @@ function bySeq(a, b) {
 }
 function applyFilters() {
   const q = filters.q.trim().toLowerCase();
+  // Space-separated keywords search separately and merge into one list
+  // (Jing, 2026-12-16): "妹妹 同事" finds videos matching 妹妹 OR 同事
+  // (or both), not only the whole phrase. Full-width spaces split too
+  // (NFKC folds them). Videos matching more keywords rank first; ties
+  // keep the chosen sort below (Array.sort is stable).
+  const terms = [...new Set(q.normalize('NFKC').split(/\s+/).filter(Boolean))];
+  const multi = terms.length > 1;
+  const qn = norm(q);
+  const matchScore = multi ? new Map() : null;
   filtered = videos.filter((v) => {
     if (q) {
-      const qn = norm(q);
       const fields = [v.code, displayCode(v), v.title_zh, v.title_jp, ...(v.actresses || [])];
+      const fieldsNorm = fields.map(norm);
+      const raw = fields.join(' ').toLowerCase();
       // Symbol-insensitive match on every field; fall back to the raw
       // substring match so a query that is only symbols still works.
-      const hit = (qn && fields.some((f) => norm(f).includes(qn)))
-        || fields.join(' ').toLowerCase().includes(q);
-      if (!hit) return false;
+      const termHit = (t) => {
+        const tn = norm(t);
+        return (tn && fieldsNorm.some((f) => f.includes(tn))) || raw.includes(t);
+      };
+      if (multi) {
+        let score = terms.reduce((n, t) => n + (termHit(t) ? 1 : 0), 0);
+        if (!score) return false;
+        // A code typed with a space ("IPZZ 997") still ranks its own
+        // video first, ahead of every other IPZZ / 997 match.
+        if (qn && (fieldsNorm[0].includes(qn) || fieldsNorm[1].includes(qn))) score += terms.length;
+        matchScore.set(v, score);
+      } else if (!termHit(q)) return false;
     }
     // Jable 分類 chips are OR too, against the video's Jable tags
     // (jtags + jcats) OR its original genres — the detail page's
@@ -245,6 +264,9 @@ function applyFilters() {
   else if (filters.sort === 'unwatched-first') filtered.sort((a, b) => ((watchedSet.has(a.code) ? 1 : 0) - (watchedSet.has(b.code) ? 1 : 0)) || bySeq(a, b));
   else if (filters.sort === 'new') filtered.sort(byNew); // 最新發行
   else filtered.sort(bySeq); // 最近更新 (default): Jable listing order
+  // Multi-keyword search: more matched keywords first (stable sort, so
+  // equal scores keep the order chosen above).
+  if (multi) filtered.sort((a, b) => (matchScore.get(b) || 0) - (matchScore.get(a) || 0));
   shown = 0;
   filterBtn.textContent = '篩選';
   renderActiveFilters();
